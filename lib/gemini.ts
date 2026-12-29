@@ -40,42 +40,30 @@ export async function generateCaption({
 }
 
 export async function generateImage({
-  apiKey,
   topic,
   style,
   city,
 }: {
-  apiKey: string;
+  apiKey?: string;
   topic: string;
   style: string;
   city: string;
 }): Promise<{ buffer: Buffer; mimeType: string; prompt: string }> {
-  const imagePrompt = `Create a square (1:1) social media visual about "${topic}" with subtle local inspiration from ${city}, Indonesia. Visual style: ${style}. Clean composition, no cluttered text.`;
+  const imagePrompt = `Square social media visual about ${topic}, subtle local inspiration from ${city} Indonesia, ${style}, clean composition, no text`;
+  const seed = Math.floor(Math.random() * 1_000_000);
+  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(imagePrompt)}?width=1024&height=1024&nologo=true&seed=${seed}`;
 
-  const res = await fetch(
-    `${GEMINI_API_BASE}/gemini-3.1-flash-image:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: imagePrompt }] }],
-        generationConfig: { responseModalities: ['IMAGE'] },
-      }),
-    }
-  );
-
-  const data = await res.json();
+  const res = await fetch(url);
   if (!res.ok) {
-    throw new Error(data?.error?.message || `Gemini image error (${res.status})`);
+    throw new Error(`Pollinations image error (${res.status})`);
   }
 
-  const parts = data?.candidates?.[0]?.content?.parts || [];
-  const imagePart = parts.find((p: { inlineData?: { data?: string; mimeType?: string } }) => p.inlineData?.data);
-  if (!imagePart?.inlineData?.data) {
-    throw new Error('Gemini tidak mengembalikan data gambar.');
+  const contentType = res.headers.get('content-type') || 'image/jpeg';
+  const arrayBuffer = await res.arrayBuffer();
+  const buffer = Buffer.from(arrayBuffer);
+  if (buffer.length === 0) {
+    throw new Error('Provider gambar mengembalikan file kosong.');
   }
 
-  const buffer = Buffer.from(imagePart.inlineData.data, 'base64');
-  const mimeType = imagePart.inlineData.mimeType || 'image/png';
-  return { buffer, mimeType, prompt: imagePrompt };
+  return { buffer, mimeType: contentType, prompt: imagePrompt };
 }
