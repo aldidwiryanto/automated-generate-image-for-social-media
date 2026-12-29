@@ -161,20 +161,7 @@ export default function HomePage() {
           onSubmit={handleSaveConfig}
           className="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold">1. Pengaturan Visual Gambar</h2>
-            <button
-              type="button"
-              onClick={() => {
-                setContentTopic((prev) => pickDifferent(TOPIC_PRESETS, prev));
-                setImageStyle((prev) => pickDifferent(STYLE_PRESETS, prev));
-                setStatusMsg('Topik & gaya visual berhasil diacak!');
-              }}
-              className="rounded-lg border border-indigo-700/80 text-indigo-200 hover:bg-indigo-950/60 px-3 py-1.5 text-xs font-semibold"
-            >
-              Acak Topik &amp; Gaya
-            </button>
-          </div>
+          <h2 className="text-lg font-semibold">1. Pengaturan Visual Gambar</h2>
           <label className="block space-y-1 text-sm">
             <div className="flex items-center justify-between">
               <span className="text-slate-300">Topik / Objek Gambar</span>
