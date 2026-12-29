@@ -550,8 +550,8 @@ export default function HomePage() {
                 {authLoading
                   ? 'Memproses...'
                   : authMode === 'login'
-                  ? 'Masuk ke Studio →'
-                  : 'Daftar Akun →'}
+                  ? 'Masuk'
+                  : 'Daftar'}
               </button>
             </form>
 
