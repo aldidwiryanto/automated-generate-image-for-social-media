@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { getSupabaseClient } from '@/lib/supabase';
 
 interface PostLog {
   id: string;
@@ -15,12 +14,6 @@ interface PostLog {
 }
 
 export default function HomePage() {
-  const [token, setToken] = useState<string | null>(null);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
-  const [authMsg, setAuthMsg] = useState('');
-
   const [metaToken, setMetaToken] = useState('');
   const [igUserId, setIgUserId] = useState('');
   const [geminiKey, setGeminiKey] = useState('');
@@ -34,21 +27,13 @@ export default function HomePage() {
   const [logs, setLogs] = useState<PostLog[]>([]);
 
   useEffect(() => {
-    const supabase = getSupabaseClient();
-    supabase.auth.getSession().then(({ data }) => {
-      const accessToken = data.session?.access_token || null;
-      setToken(accessToken);
-      if (accessToken) {
-        loadDashboard(accessToken);
-      }
-    });
+    loadDashboard();
   }, []);
 
-  async function loadDashboard(accessToken: string) {
-    const headers = { Authorization: `Bearer ${accessToken}` };
+  async function loadDashboard() {
     const [cfgRes, logsRes] = await Promise.all([
-      fetch('/api/config', { headers }),
-      fetch('/api/logs', { headers }),
+      fetch('/api/config'),
+      fetch('/api/logs'),
     ]);
 
     if (cfgRes.ok) {
@@ -70,38 +55,8 @@ export default function HomePage() {
     }
   }
 
-  async function handleAuth(e: React.FormEvent) {
-    e.preventDefault();
-    setAuthMsg('');
-    const supabase = getSupabaseClient();
-    const fn =
-      authMode === 'login'
-        ? supabase.auth.signInWithPassword({ email, password })
-        : supabase.auth.signUp({ email, password });
-
-    const { data, error } = await fn;
-    if (error) {
-      setAuthMsg(error.message);
-      return;
-    }
-
-    if (data.session?.access_token) {
-      setToken(data.session.access_token);
-      loadDashboard(data.session.access_token);
-    } else {
-      setAuthMsg('Pendaftaran berhasil. Silakan cek email atau langsung masuk.');
-    }
-  }
-
-  async function handleLogout() {
-    const supabase = getSupabaseClient();
-    await supabase.auth.signOut();
-    setToken(null);
-  }
-
   async function handleSaveConfig(e: React.FormEvent) {
     e.preventDefault();
-    if (!token) return;
     setLoading(true);
     setStatusMsg('');
     try {
@@ -109,7 +64,6 @@ export default function HomePage() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           meta_access_token: metaToken,
@@ -129,7 +83,6 @@ export default function HomePage() {
   }
 
   async function handleTestMeta() {
-    if (!token) return;
     setLoading(true);
     setStatusMsg('');
     try {
@@ -137,7 +90,6 @@ export default function HomePage() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ meta_access_token: metaToken, ig_user_id: igUserId }),
       });
@@ -153,13 +105,11 @@ export default function HomePage() {
   }
 
   async function handlePostNow() {
-    if (!token) return;
     setLoading(true);
     setStatusMsg('Sedang generate caption & 1 gambar, lalu publish ke Instagram...');
     try {
       const res = await fetch('/api/post-now', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
       if (!res.ok) {
@@ -169,51 +119,10 @@ export default function HomePage() {
       } else {
         setStatusMsg(`Berhasil dipublish untuk kota ${data.city}!`);
       }
-      await loadDashboard(token);
+      await loadDashboard();
     } finally {
       setLoading(false);
     }
-  }
-
-  if (!token) {
-    return (
-      <main className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">
-        <form onSubmit={handleAuth} className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4">
-          <h1 className="text-xl font-bold">Auto-Post Sosmed &amp; Image Studio</h1>
-          <p className="text-sm text-slate-400">Masuk untuk mengatur koneksi Meta Developers, topik konten, dan jadwal otomatis 1x/hari.</p>
-          <input
-            type="email"
-            placeholder="Email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-            className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
-          />
-          <input
-            type="password"
-            placeholder="Password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
-          />
-          <button
-            type="submit"
-            className="w-full rounded-lg bg-blue-600 hover:bg-blue-500 py-2 text-sm font-semibold"
-          >
-            {authMode === 'login' ? 'Masuk' : 'Daftar Akun'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setAuthMode(authMode === 'login' ? 'register' : 'login')}
-            className="w-full text-xs text-slate-400 hover:text-slate-200"
-          >
-            {authMode === 'login' ? 'Belum punya akun? Daftar' : 'Sudah punya akun? Masuk'}
-          </button>
-          {authMsg && <p className="text-xs text-amber-400">{authMsg}</p>}
-        </form>
-      </main>
-    );
   }
 
   return (
@@ -224,9 +133,6 @@ export default function HomePage() {
             <h1 className="text-2xl font-bold">Auto-Post Sosmed &amp; Image Studio</h1>
             <p className="text-sm text-slate-400">Generate 1 gambar &amp; 1 caption otomatis per hari dengan rotasi kota.</p>
           </div>
-          <button onClick={handleLogout} className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm hover:bg-slate-800">
-            Keluar
-          </button>
         </header>
 
         {statusMsg && (
