@@ -389,18 +389,24 @@ export default function HomePage() {
 
           {/* Auth Card */}
           <div className="bg-white dark:bg-[#111113] border border-zinc-200 dark:border-zinc-800/90 rounded-2xl p-6 space-y-5 shadow-xs">
-            {/* Segmented Tabs */}
-            <div className="grid grid-cols-2 gap-1 rounded-lg bg-zinc-100 dark:bg-zinc-900 p-1">
+            {/* Segmented Tabs with Smooth Sliding Pill */}
+            <div className="relative grid grid-cols-2 rounded-lg bg-zinc-100 dark:bg-zinc-900 p-1">
+              <span
+                aria-hidden="true"
+                className={`pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-md bg-white dark:bg-[#111113] border border-transparent dark:border-zinc-700/80 shadow-xs transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  authMode === 'register' ? 'translate-x-full' : 'translate-x-0'
+                }`}
+              />
               <button
                 type="button"
                 onClick={() => {
                   setAuthMode('login');
                   setAuthMsg('');
                 }}
-                className={`rounded-md py-1.5 text-xs font-semibold transition-all ${
+                className={`relative z-10 rounded-md py-1.5 text-xs font-semibold transition-colors duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   authMode === 'login'
-                    ? 'bg-white dark:bg-[#111113] text-zinc-900 dark:text-zinc-100 border border-transparent dark:border-zinc-700/80 shadow-xs'
-                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 border border-transparent'
+                    ? 'text-zinc-900 dark:text-zinc-100'
+                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
                 }`}
               >
                 Masuk
@@ -411,25 +417,30 @@ export default function HomePage() {
                   setAuthMode('register');
                   setAuthMsg('');
                 }}
-                className={`rounded-md py-1.5 text-xs font-semibold transition-all ${
+                className={`relative z-10 rounded-md py-1.5 text-xs font-semibold transition-colors duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   authMode === 'register'
-                    ? 'bg-white dark:bg-[#111113] text-zinc-900 dark:text-zinc-100 border border-transparent dark:border-zinc-700/80 shadow-xs'
-                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 border border-transparent'
+                    ? 'text-zinc-900 dark:text-zinc-100'
+                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
                 }`}
               >
                 Daftar
               </button>
             </div>
 
-            <div>
-              <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
-                {authMode === 'login' ? 'Masuk ke akun' : 'Buat akun baru'}
-              </h2>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                {authMode === 'login'
-                  ? 'Gunakan email tim yang terdaftar di workspace Anda.'
-                  : 'Daftarkan email Anda untuk mulai menggunakan studio.'}
-              </p>
+            <div className="relative overflow-hidden">
+              <div
+                key={authMode}
+                className="transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] animate-[authFade_480ms_cubic-bezier(0.22,1,0.36,1)]"
+              >
+                <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
+                  {authMode === 'login' ? 'Masuk ke akun' : 'Buat akun baru'}
+                </h2>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                  {authMode === 'login'
+                    ? 'Gunakan email tim yang terdaftar di workspace Anda.'
+                    : 'Daftarkan email Anda untuk mulai menggunakan studio.'}
+                </p>
+              </div>
             </div>
 
             {authMsg && (
@@ -464,7 +475,13 @@ export default function HomePage() {
                   <span className="text-xs font-medium text-zinc-800 dark:text-zinc-200">
                     Kata Sandi
                   </span>
-                  {authMode === 'login' && (
+                  <span
+                    className={`transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      authMode === 'login'
+                        ? 'opacity-100 translate-x-0 pointer-events-auto'
+                        : 'opacity-0 translate-x-2 pointer-events-none'
+                    }`}
+                  >
                     <button
                       type="button"
                       onClick={handleForgotPassword}
@@ -472,7 +489,7 @@ export default function HomePage() {
                     >
                       Lupa kata sandi?
                     </button>
-                  )}
+                  </span>
                 </div>
                 <div className="relative">
                   <input
@@ -505,17 +522,25 @@ export default function HomePage() {
                 </div>
               </label>
 
-              {authMode === 'login' && (
-                <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded border-zinc-300 dark:border-zinc-700 accent-blue-600"
-                  />
-                  <span>Ingat sesi saya selama 30 hari</span>
-                </label>
-              )}
+              <div
+                className={`grid transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  authMode === 'login'
+                    ? 'grid-rows-[1fr] opacity-100'
+                    : 'grid-rows-[0fr] opacity-0 -mt-2 pointer-events-none'
+                }`}
+              >
+                <div className="overflow-hidden">
+                  <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400 cursor-pointer py-0.5">
+                    <input
+                      type="checkbox"
+                      checked={rememberMe}
+                      onChange={(e) => setRememberMe(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded border-zinc-300 dark:border-zinc-700 accent-blue-600"
+                    />
+                    <span>Ingat sesi saya selama 30 hari</span>
+                  </label>
+                </div>
+              </div>
 
               <button
                 type="submit"
