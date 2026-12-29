@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { DAILY_IMAGE_LIMIT, STYLE_PRESETS, TOPIC_PRESETS, pickDifferent } from '@/lib/presets';
+import { getSupabaseClient } from '@/lib/supabase';
 
 interface ImageLog {
   id: string;
@@ -22,6 +23,21 @@ function getTodayDateWIB(): string {
 }
 
 export default function HomePage() {
+  const [authReady, setAuthReady] = useState(false);
+  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
+
+  // Login UI state
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(true);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authMsg, setAuthMsg] = useState('');
+  const [authKind, setAuthKind] = useState<'ok' | 'err' | 'info'>('err');
+
+  // Dashboard state
   const [contentTopic, setContentTopic] = useState('Tips bisnis digital dan pemasaran online');
   const [imageStyle, setImageStyle] = useState(
     'Modern minimalist editorial illustration, clean lighting, high contrast'
@@ -46,7 +62,30 @@ export default function HomePage() {
     const dark = savedTheme === 'dark';
     setIsDark(dark);
     document.documentElement.classList.toggle('dark', dark);
-    loadData();
+
+    const supabase = getSupabaseClient();
+    supabase.auth.getSession().then(({ data }) => {
+      const token = data.session?.access_token || null;
+      setAccessToken(token);
+      setUserEmail(data.session?.user?.email || null);
+      setAuthReady(true);
+      if (token) {
+        loadData(token);
+      }
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      const token = session?.access_token || null;
+      setAccessToken(token);
+      setUserEmail(session?.user?.email || null);
+      if (token) {
+        loadData(token);
+      }
+    });
+
+    return () => {
+      listener.subscription.unsubscribe();
+    };
   }, []);
 
   function toggleTheme() {
@@ -56,15 +95,23 @@ export default function HomePage() {
     localStorage.setItem('studio-theme', next ? 'dark' : 'light');
   }
 
+  function authHeaders(tokenOverride?: string | null): HeadersInit {
+    const token = tokenOverride ?? accessToken;
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return headers;
+  }
+
   function notify(msg: string, kind: 'ok' | 'info' | 'err' = 'info') {
     setStatusMsg(msg);
     setStatusKind(kind);
   }
 
-  async function loadData() {
+  async function loadData(tokenOverride?: string | null) {
+    const headers = authHeaders(tokenOverride);
     const [cfgRes, logsRes] = await Promise.all([
-      fetch('/api/config'),
-      fetch('/api/logs'),
+      fetch('/api/config', { headers }),
+      fetch('/api/logs', { headers }),
     ]);
 
     if (cfgRes.ok) {
@@ -82,6 +129,96 @@ export default function HomePage() {
     }
   }
 
+  async function handleAuthSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setAuthLoading(true);
+    setAuthMsg('');
+    try {
+      const supabase = getSupabaseClient();
+      if (authMode === 'login') {
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error) {
+          setAuthKind('err');
+          setAuthMsg(error.message);
+          return;
+        }
+        if (data.session?.access_token) {
+          setAccessToken(data.session.access_token);
+          setUserEmail(data.session.user?.email || null);
+          await loadData(data.session.access_token);
+        }
+      } else {
+        const { data, error } = await supabase.auth.signUp({ email, password });
+        if (error) {
+          setAuthKind('err');
+          setAuthMsg(error.message);
+          return;
+        }
+        if (data.session?.access_token) {
+          setAccessToken(data.session.access_token);
+          setUserEmail(data.session.user?.email || null);
+          await loadData(data.session.access_token);
+        } else {
+          setAuthKind('ok');
+          setAuthMsg('Pendaftaran berhasil! Silakan cek email untuk verifikasi atau langsung masuk.');
+        }
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function handleGoogleLogin() {
+    setAuthLoading(true);
+    setAuthMsg('');
+    try {
+      const supabase = getSupabaseClient();
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: window.location.origin },
+      });
+      if (error) {
+        setAuthKind('err');
+        setAuthMsg(`Login Google gagal: ${error.message}`);
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function handleForgotPassword() {
+    if (!email.trim()) {
+      setAuthKind('info');
+      setAuthMsg('Masukkan alamat email terlebih dahulu untuk reset kata sandi.');
+      return;
+    }
+    setAuthLoading(true);
+    setAuthMsg('');
+    try {
+      const supabase = getSupabaseClient();
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
+      if (error) {
+        setAuthKind('err');
+        setAuthMsg(error.message);
+      } else {
+        setAuthKind('ok');
+        setAuthMsg('Tautan reset kata sandi telah dikirim ke email Anda.');
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function handleLogout() {
+    const supabase = getSupabaseClient();
+    await supabase.auth.signOut();
+    setAccessToken(null);
+    setUserEmail(null);
+    setImages([]);
+    setLatestPreview(null);
+    setStatusMsg('');
+  }
+
   async function handleSaveConfig(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
@@ -89,7 +226,7 @@ export default function HomePage() {
     try {
       const res = await fetch('/api/config', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
         body: JSON.stringify({
           content_topic: contentTopic,
           image_style: imageStyle,
@@ -113,7 +250,7 @@ export default function HomePage() {
     try {
       const res = await fetch('/api/generate-image', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders(),
         body: JSON.stringify({
           content_topic: contentTopic,
           image_style: imageStyle,
@@ -143,7 +280,10 @@ export default function HomePage() {
     setLoading(true);
     setStatusMsg('');
     try {
-      const res = await fetch(`/api/logs/${id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/logs/${id}`, {
+        method: 'DELETE',
+        headers: authHeaders(),
+      });
       const data = await res.json();
       if (!res.ok) {
         notify(`Gagal menghapus: ${data.error}`, 'err');
@@ -165,6 +305,232 @@ export default function HomePage() {
     }
   }
 
+  const themeToggleButton = (
+    <button
+      type="button"
+      onClick={toggleTheme}
+      aria-label={isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
+      title={isDark ? 'Mode terang' : 'Mode gelap'}
+      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+    >
+      {isDark ? (
+        <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+        </svg>
+      ) : (
+        <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+        </svg>
+      )}
+    </button>
+  );
+
+  if (!authReady) {
+    return (
+      <main className="min-h-screen bg-[#fafafa] dark:bg-[#09090b] flex items-center justify-center">
+        <div className="h-6 w-6 rounded-full border-2 border-zinc-300 dark:border-zinc-700 border-t-blue-600 animate-spin" />
+      </main>
+    );
+  }
+
+  if (!accessToken) {
+    return (
+      <main className="relative min-h-screen bg-[#fafafa] dark:bg-[#09090b] text-zinc-900 dark:text-zinc-100 flex flex-col items-center justify-center px-5 py-12 transition-colors">
+        <div className="fixed top-5 right-5">{themeToggleButton}</div>
+
+        <div className="w-full max-w-[420px] space-y-6">
+          {/* Brand Header */}
+          <div className="flex flex-col items-center text-center space-y-3">
+            <div className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-[#111113] shadow-xs">
+              <svg className="h-5 w-5 text-zinc-900 dark:text-zinc-100" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z" />
+              </svg>
+            </div>
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
+                Auto-Generate Image Studio
+              </h1>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+                Masuk untuk mengelola jadwal dan kuota generate gambar otomatis.
+              </p>
+            </div>
+          </div>
+
+          {/* Auth Card */}
+          <div className="bg-white dark:bg-[#111113] border border-zinc-200 dark:border-zinc-800/90 rounded-2xl p-6 space-y-5 shadow-xs">
+            {/* Segmented Tabs */}
+            <div className="grid grid-cols-2 gap-1 rounded-lg bg-zinc-100 dark:bg-zinc-900 p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('login');
+                  setAuthMsg('');
+                }}
+                className={`rounded-md py-1.5 text-xs font-semibold transition-all ${
+                  authMode === 'login'
+                    ? 'bg-white dark:bg-[#111113] text-zinc-900 dark:text-zinc-100 border border-transparent dark:border-zinc-700/80 shadow-xs'
+                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 border border-transparent'
+                }`}
+              >
+                Masuk
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthMode('register');
+                  setAuthMsg('');
+                }}
+                className={`rounded-md py-1.5 text-xs font-semibold transition-all ${
+                  authMode === 'register'
+                    ? 'bg-white dark:bg-[#111113] text-zinc-900 dark:text-zinc-100 border border-transparent dark:border-zinc-700/80 shadow-xs'
+                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200 border border-transparent'
+                }`}
+              >
+                Daftar
+              </button>
+            </div>
+
+            <div>
+              <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
+                {authMode === 'login' ? 'Masuk ke akun' : 'Buat akun baru'}
+              </h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                {authMode === 'login'
+                  ? 'Gunakan email tim yang terdaftar di workspace Anda.'
+                  : 'Daftarkan email Anda untuk mulai menggunakan studio.'}
+              </p>
+            </div>
+
+            {authMsg && (
+              <div
+                className={`rounded-lg border px-3 py-2 text-xs ${
+                  authKind === 'ok'
+                    ? 'border-emerald-200 dark:border-emerald-900/70 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300'
+                    : authKind === 'info'
+                    ? 'border-blue-200 dark:border-blue-900/70 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300'
+                    : 'border-rose-200 dark:border-rose-900/70 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300'
+                }`}
+              >
+                {authMsg}
+              </div>
+            )}
+
+            <form onSubmit={handleAuthSubmit} className="space-y-4">
+              <label className="block space-y-1.5 text-sm">
+                <span className="text-xs font-medium text-zinc-800 dark:text-zinc-200">Email</span>
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="studio@perusahaan.id"
+                  className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-colors"
+                />
+              </label>
+
+              <label className="block space-y-1.5 text-sm">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-zinc-800 dark:text-zinc-200">
+                    Kata Sandi
+                  </span>
+                  {authMode === 'login' && (
+                    <button
+                      type="button"
+                      onClick={handleForgotPassword}
+                      className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                    >
+                      Lupa kata sandi?
+                    </button>
+                  )}
+                </div>
+                <div className="relative">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••••"
+                    className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 pl-3.5 pr-10 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-colors"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 p-1"
+                  >
+                    {showPassword ? (
+                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
+                        <line x1="1" y1="1" x2="23" y2="23" />
+                      </svg>
+                    ) : (
+                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                        <circle cx="12" cy="12" r="3" />
+                      </svg>
+                    )}
+                  </button>
+                </div>
+              </label>
+
+              {authMode === 'login' && (
+                <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={rememberMe}
+                    onChange={(e) => setRememberMe(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-zinc-300 dark:border-zinc-700 accent-blue-600"
+                  />
+                  <span>Ingat sesi saya selama 30 hari</span>
+                </label>
+              )}
+
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white py-2.5 text-sm font-semibold transition-colors disabled:opacity-50"
+              >
+                {authLoading
+                  ? 'Memproses...'
+                  : authMode === 'login'
+                  ? 'Masuk ke Studio →'
+                  : 'Daftar Akun →'}
+              </button>
+            </form>
+
+            {/* Divider */}
+            <div className="relative flex items-center py-0.5">
+              <div className="flex-grow border-t border-zinc-200 dark:border-zinc-800" />
+              <span className="shrink-0 mx-3 text-[11px] text-zinc-400 dark:text-zinc-500">atau</span>
+              <div className="flex-grow border-t border-zinc-200 dark:border-zinc-800" />
+            </div>
+
+            <button
+              type="button"
+              onClick={handleGoogleLogin}
+              disabled={authLoading}
+              className="w-full inline-flex items-center justify-center gap-2.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-zinc-50 dark:hover:bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-800 dark:text-zinc-200 transition-colors disabled:opacity-50"
+            >
+              <svg className="h-4 w-4" viewBox="0 0 24 24">
+                <path fill="#4285F4" d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z" />
+                <path fill="#34A853" d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z" />
+                <path fill="#FBBC05" d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 0 0 0 10.76l3.98-3.09z" />
+                <path fill="#EA4335" d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z" />
+              </svg>
+              Masuk dengan Akun Google
+            </button>
+          </div>
+
+          <p className="text-center text-xs text-zinc-500 dark:text-zinc-500">
+            Akses khusus tim internal untuk integrasi sistem auto-post.
+          </p>
+        </div>
+      </main>
+    );
+  }
+
   const todayCount = todayWIB ? images.filter((img) => img.post_date === todayWIB).length : 0;
 
   return (
@@ -180,28 +546,19 @@ export default function HomePage() {
               Mesin generate image otomatis (maks. {DAILY_IMAGE_LIMIT} gambar/hari) siap diintegrasikan ke sistem auto-post.
             </p>
           </div>
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             <span className="inline-flex items-center gap-2 rounded-full border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 tabular-nums">
               <span className="h-2 w-2 rounded-full bg-emerald-500" />
               Hari ini: {todayCount} / {DAILY_IMAGE_LIMIT}
             </span>
+            {themeToggleButton}
             <button
               type="button"
-              onClick={toggleTheme}
-              aria-label={isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
-              title={isDark ? 'Mode terang' : 'Mode gelap'}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+              onClick={handleLogout}
+              title={userEmail ? `Keluar (${userEmail})` : 'Keluar'}
+              className="inline-flex h-8 items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 dark:hover:bg-rose-950/50 dark:hover:text-rose-300 dark:hover:border-rose-900/60 transition-colors"
             >
-              {isDark ? (
-                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="4" />
-                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-                </svg>
-              ) : (
-                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
-                </svg>
-              )}
+              Keluar
             </button>
           </div>
         </header>
@@ -433,7 +790,7 @@ export default function HomePage() {
           </div>
 
           {images.length === 0 ? (
-            <div className="bg-white dark:bg-zinc-900 border border-dashed border-zinc-300 dark:border-zinc-700 rounded-xl p-10 text-center">
+            <div className="bg-white dark:bg-[#111113] border border-dashed border-zinc-300 dark:border-zinc-700 rounded-xl p-10 text-center">
               <p className="text-sm text-zinc-500 dark:text-zinc-400">
                 Belum ada gambar yang di-generate. Klik <strong className="text-zinc-700 dark:text-zinc-200">Generate Gambar Sekarang</strong> untuk membuat gambar pertama.
               </p>
