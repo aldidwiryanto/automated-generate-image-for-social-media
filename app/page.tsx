@@ -119,7 +119,7 @@ export default function HomePage() {
         <header className="border-b border-slate-800 pb-4">
           <h1 className="text-2xl font-bold">Auto-Generate Image Studio</h1>
           <p className="text-sm text-slate-400">
-            Mesin pembuat gambar otomatis 1x/hari (gratis, tanpa API key) siap diintegrasikan ke sistem auto-post.
+            Mesin generate image otomatis 1x/hari siap diintegrasikan ke sistem auto-post.
           </p>
         </header>
 
