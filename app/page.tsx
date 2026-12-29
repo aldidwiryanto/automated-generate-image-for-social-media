@@ -131,7 +131,7 @@ export default function HomePage() {
         imageDataUrl: data.imageDataUrl,
         prompt: data.imagePrompt,
       });
-      notify('Gambar berhasil dibuat dan disimpan ke Supabase Storage!', 'ok');
+      notify('Gambar berhasil dibuat!', 'ok');
       await loadData();
     } finally {
       setLoading(false);
