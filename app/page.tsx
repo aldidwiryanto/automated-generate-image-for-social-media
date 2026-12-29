@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { STYLE_PRESETS, TOPIC_PRESETS, pickDifferent } from '@/lib/presets';
+import { DAILY_IMAGE_LIMIT, STYLE_PRESETS, TOPIC_PRESETS, pickDifferent } from '@/lib/presets';
 
 interface ImageLog {
   id: string;
@@ -12,6 +12,15 @@ interface ImageLog {
   created_at: string;
 }
 
+function getTodayDateWIB(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
 export default function HomePage() {
   const [contentTopic, setContentTopic] = useState('Tips bisnis digital dan pemasaran online');
   const [imageStyle, setImageStyle] = useState(
@@ -19,8 +28,10 @@ export default function HomePage() {
   );
   const [autoGenerateEnabled, setAutoGenerateEnabled] = useState(true);
   const [statusMsg, setStatusMsg] = useState('');
+  const [statusKind, setStatusKind] = useState<'ok' | 'info' | 'err'>('info');
   const [loading, setLoading] = useState(false);
   const [images, setImages] = useState<ImageLog[]>([]);
+  const [isDark, setIsDark] = useState(false);
   const [latestPreview, setLatestPreview] = useState<{
     date: string;
     imageUrl: string | null;
@@ -29,8 +40,24 @@ export default function HomePage() {
   } | null>(null);
 
   useEffect(() => {
+    const savedTheme = localStorage.getItem('studio-theme');
+    const dark = savedTheme === 'dark';
+    setIsDark(dark);
+    document.documentElement.classList.toggle('dark', dark);
     loadData();
   }, []);
+
+  function toggleTheme() {
+    const next = !isDark;
+    setIsDark(next);
+    document.documentElement.classList.toggle('dark', next);
+    localStorage.setItem('studio-theme', next ? 'dark' : 'light');
+  }
+
+  function notify(msg: string, kind: 'ok' | 'info' | 'err' = 'info') {
+    setStatusMsg(msg);
+    setStatusKind(kind);
+  }
 
   async function loadData() {
     const [cfgRes, logsRes] = await Promise.all([
@@ -68,7 +95,11 @@ export default function HomePage() {
         }),
       });
       const data = await res.json();
-      setStatusMsg(res.ok ? 'Pengaturan visual berhasil disimpan.' : data.error || 'Gagal menyimpan.');
+      if (res.ok) {
+        notify('Pengaturan visual berhasil disimpan.', 'ok');
+      } else {
+        notify(data.error || 'Gagal menyimpan pengaturan.', 'err');
+      }
     } finally {
       setLoading(false);
     }
@@ -76,7 +107,7 @@ export default function HomePage() {
 
   async function handleGenerateImage() {
     setLoading(true);
-    setStatusMsg('Sedang generate gambar baru (gratis via Pollinations.ai)...');
+    notify('Sedang generate gambar baru (gratis via Pollinations.ai)...', 'info');
     try {
       const res = await fetch('/api/generate-image', {
         method: 'POST',
@@ -89,7 +120,7 @@ export default function HomePage() {
       });
       const data = await res.json();
       if (!res.ok) {
-        setStatusMsg(`Gagal generate gambar: ${data.error}`);
+        notify(`Gagal generate gambar: ${data.error}`, 'err');
         return;
       }
       setLatestPreview({
@@ -98,7 +129,7 @@ export default function HomePage() {
         imageDataUrl: data.imageDataUrl,
         prompt: data.imagePrompt,
       });
-      setStatusMsg('Gambar berhasil dibuat dan disimpan ke Supabase Storage!');
+      notify('Gambar berhasil dibuat dan disimpan ke Supabase Storage!', 'ok');
       await loadData();
     } finally {
       setLoading(false);
@@ -113,10 +144,10 @@ export default function HomePage() {
       const res = await fetch(`/api/logs/${id}`, { method: 'DELETE' });
       const data = await res.json();
       if (!res.ok) {
-        setStatusMsg(`Gagal menghapus: ${data.error}`);
+        notify(`Gagal menghapus: ${data.error}`, 'err');
         return;
       }
-      setStatusMsg('Gambar berhasil dihapus.');
+      notify('Gambar berhasil dihapus.', 'ok');
       await loadData();
     } finally {
       setLoading(false);
@@ -126,121 +157,241 @@ export default function HomePage() {
   async function handleCopy(text: string, label: string) {
     try {
       await navigator.clipboard.writeText(text);
-      setStatusMsg(`${label} berhasil disalin!`);
+      notify(`${label} berhasil disalin!`, 'ok');
     } catch {
-      setStatusMsg(`Gagal menyalin ${label}.`);
+      notify(`Gagal menyalin ${label}.`, 'err');
     }
   }
 
+  const todayWIB = getTodayDateWIB();
+  const todayCount = images.filter((img) => img.post_date === todayWIB).length;
+
   return (
-    <main className="min-h-screen bg-slate-950 text-slate-100 p-6 md:p-10">
-      <div className="max-w-4xl mx-auto space-y-6">
-        <header className="border-b border-slate-800 pb-4">
-          <h1 className="text-2xl font-bold">Auto-Generate Image Studio</h1>
-          <p className="text-sm text-slate-400">
-            Mesin generate image otomatis (maks. 10 gambar/hari) siap diintegrasikan ke sistem auto-post.
-          </p>
+    <main className="min-h-screen bg-[#fafafa] dark:bg-[#09090b] text-zinc-900 dark:text-zinc-100 transition-colors">
+      <div className="max-w-4xl mx-auto px-5 py-8 md:py-10 space-y-6">
+        {/* Header */}
+        <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-5">
+          <div>
+            <h1 className="text-xl md:text-2xl font-bold tracking-tight text-zinc-900 dark:text-zinc-50">
+              Auto-Generate Image Studio
+            </h1>
+            <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
+              Mesin generate image otomatis (maks. {DAILY_IMAGE_LIMIT} gambar/hari) siap diintegrasikan ke sistem auto-post.
+            </p>
+          </div>
+          <div className="flex items-center gap-2.5 shrink-0">
+            <span className="inline-flex items-center gap-2 rounded-full border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 tabular-nums">
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              Hari ini: {todayCount} / {DAILY_IMAGE_LIMIT}
+            </span>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
+              title={isDark ? 'Mode terang' : 'Mode gelap'}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+            >
+              {isDark ? (
+                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+                </svg>
+              ) : (
+                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                </svg>
+              )}
+            </button>
+          </div>
         </header>
 
+        {/* Contextual Status Banner */}
         {statusMsg && (
-          <div className="rounded-lg border border-blue-800 bg-blue-950/60 px-4 py-3 text-sm text-blue-200">
-            {statusMsg}
+          <div
+            className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-sm ${
+              statusKind === 'ok'
+                ? 'border-emerald-200 dark:border-emerald-900/70 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200'
+                : statusKind === 'err'
+                ? 'border-rose-200 dark:border-rose-900/70 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200'
+                : 'border-blue-200 dark:border-blue-900/70 bg-blue-50 dark:bg-blue-950/40 text-blue-800 dark:text-blue-200'
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              {statusKind === 'ok' ? (
+                <svg className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="10" />
+                  <path d="m9 12 2 2 4-4" />
+                </svg>
+              ) : (
+                <span className={`h-2 w-2 rounded-full shrink-0 ${statusKind === 'err' ? 'bg-rose-500' : 'bg-blue-500'}`} />
+              )}
+              <span>{statusMsg}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setStatusMsg('')}
+              aria-label="Tutup notifikasi"
+              className="text-current/60 hover:text-current transition-colors"
+            >
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M18 6 6 18M6 6l12 12" />
+              </svg>
+            </button>
           </div>
         )}
 
+        {/* 1. Pengaturan Visual Gambar */}
         <form
           onSubmit={handleSaveConfig}
-          className="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4"
+          className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 space-y-5"
         >
-          <h2 className="text-lg font-semibold">1. Pengaturan Visual Gambar</h2>
-          <label className="block space-y-1 text-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-slate-300">Topik / Objek Gambar</span>
-              <button
-                type="button"
-                onClick={() => setContentTopic((prev) => pickDifferent(TOPIC_PRESETS, prev))}
-                className="text-xs text-blue-400 hover:text-blue-300"
-              >
-                Acak Topik
-              </button>
-            </div>
-            <input
-              type="text"
-              value={contentTopic}
-              onChange={(e) => setContentTopic(e.target.value)}
-              placeholder="Contoh: Tips bisnis digital dan pemasaran online"
-              className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
-            />
-          </label>
-          <label className="block space-y-1 text-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-slate-300">Gaya Visual (Style Prompt)</span>
-              <button
-                type="button"
-                onClick={() => setImageStyle((prev) => pickDifferent(STYLE_PRESETS, prev))}
-                className="text-xs text-blue-400 hover:text-blue-300"
-              >
-                Acak Gaya
-              </button>
-            </div>
-            <input
-              type="text"
-              value={imageStyle}
-              onChange={(e) => setImageStyle(e.target.value)}
-              placeholder="Contoh: Modern minimalist editorial illustration, clean lighting"
-              className="w-full rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-sm"
-            />
-          </label>
-          <label className="flex items-center gap-2 text-sm text-slate-300">
-            <input
-              type="checkbox"
-              checked={autoGenerateEnabled}
-              onChange={(e) => setAutoGenerateEnabled(e.target.checked)}
-            />
-            Aktifkan Auto-Generate Terjadwal (maks. 10 gambar/hari: 08.00, 11.00, 14.00, 17.00, 20.00 WIB)
-          </label>
-          <div className="flex flex-wrap gap-3 pt-2">
+          <div>
+            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
+              1. Pengaturan Visual Gambar
+            </h2>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+              Tentukan objek utama, arahan gaya visual, dan jadwal otomatis harian.
+            </p>
+          </div>
+
+          <div className="space-y-4">
+            <label className="block space-y-1.5 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-zinc-800 dark:text-zinc-200 text-xs">
+                  Topik / Objek Gambar
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setContentTopic((prev) => pickDifferent(TOPIC_PRESETS, prev))}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
+                >
+                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22" />
+                    <path d="m18 2 4 4-4 4" />
+                    <path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2" />
+                    <path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8" />
+                    <path d="m18 14 4 4-4 4" />
+                  </svg>
+                  Acak Topik
+                </button>
+              </div>
+              <input
+                type="text"
+                value={contentTopic}
+                onChange={(e) => setContentTopic(e.target.value)}
+                placeholder="Contoh: Tips bisnis digital dan pemasaran online"
+                className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-colors"
+              />
+            </label>
+
+            <label className="block space-y-1.5 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-zinc-800 dark:text-zinc-200 text-xs">
+                  Gaya Visual (Style Prompt)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setImageStyle((prev) => pickDifferent(STYLE_PRESETS, prev))}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
+                >
+                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 3a9 9 0 0 0 0 18c1.1 0 2-.9 2-2v-.5c0-.5.2-1 .6-1.4.4-.4.9-.6 1.4-.6h2c2.2 0 4-1.8 4-4 0-5-4.5-9.5-10-9.5Z" />
+                    <circle cx="8" cy="10" r="1" />
+                    <circle cx="12" cy="7.5" r="1" />
+                    <circle cx="16.5" cy="10" r="1" />
+                  </svg>
+                  Acak Gaya
+                </button>
+              </div>
+              <input
+                type="text"
+                value={imageStyle}
+                onChange={(e) => setImageStyle(e.target.value)}
+                placeholder="Contoh: Modern minimalist editorial illustration, clean lighting"
+                className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-colors"
+              />
+            </label>
+
+            <label className="flex items-center gap-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 px-3.5 py-2.5 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoGenerateEnabled}
+                onChange={(e) => setAutoGenerateEnabled(e.target.checked)}
+                className="h-4 w-4 rounded border-zinc-300 dark:border-zinc-700 accent-blue-600"
+              />
+              <span>
+                Aktifkan Auto-Generate Terjadwal (maks. {DAILY_IMAGE_LIMIT} gambar/hari: 08.00, 11.00, 14.00, 17.00, 20.00 WIB)
+              </span>
+            </label>
+          </div>
+
+          <div className="flex flex-wrap gap-2.5 pt-1">
             <button
               type="submit"
               disabled={loading}
-              className="rounded-lg bg-blue-600 hover:bg-blue-500 px-4 py-2 text-sm font-semibold disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 text-xs font-semibold transition-colors disabled:opacity-50"
             >
+              <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+                <polyline points="17 21 17 13 7 13 7 21" />
+                <polyline points="7 3 7 8 15 8" />
+              </svg>
               Simpan Pengaturan
             </button>
             <button
               type="button"
               onClick={handleGenerateImage}
               disabled={loading}
-              className="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-sm font-semibold disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 text-xs font-semibold transition-colors disabled:opacity-50"
             >
-              Generate Gambar Sekarang
+              <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z" />
+              </svg>
+              {loading ? 'Memproses...' : 'Generate Gambar Sekarang'}
             </button>
           </div>
         </form>
 
+        {/* Hasil Generate Terbaru */}
         {latestPreview && (
-          <section className="bg-slate-900 border border-emerald-800/70 rounded-xl p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold">Hasil Generate Terbaru · {latestPreview.date}</h2>
-              <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-950 text-emerald-300 border border-emerald-800">
+          <section className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
+                Hasil Generate Terbaru
+              </h2>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="m20 6-11 11-5-5" />
+                </svg>
                 Tersimpan
               </span>
             </div>
-            <div className="flex flex-col md:flex-row gap-5">
+            <div className="flex flex-col sm:flex-row gap-5">
               <img
                 src={latestPreview.imageDataUrl}
                 alt="Hasil generate terbaru"
-                className="w-full md:w-64 h-64 rounded-lg object-cover border border-slate-800 shrink-0"
+                className="w-full sm:w-44 h-44 rounded-lg object-cover border border-zinc-200 dark:border-zinc-800 shrink-0"
               />
-              <div className="flex flex-col justify-between gap-4 flex-1 text-sm">
-                <p className="text-slate-300">{latestPreview.prompt}</p>
+              <div className="flex flex-col justify-between gap-4 flex-1">
+                <div className="space-y-1.5">
+                  <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 tabular-nums">
+                    {latestPreview.date}
+                  </p>
+                  <p className="text-sm text-zinc-700 dark:text-zinc-200 leading-relaxed">
+                    {latestPreview.prompt}
+                  </p>
+                </div>
                 <div className="flex flex-wrap gap-2">
                   {latestPreview.imageUrl && (
                     <button
                       type="button"
                       onClick={() => handleCopy(latestPreview.imageUrl!, 'URL gambar')}
-                      className="rounded-lg border border-slate-700 hover:bg-slate-800 px-3 py-1.5 text-xs font-semibold"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-zinc-50 dark:hover:bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 transition-colors"
                     >
+                      <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+                        <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+                      </svg>
                       Copy URL Gambar
                     </button>
                   )}
@@ -249,8 +400,13 @@ export default function HomePage() {
                     download={`generated-${latestPreview.date}.jpg`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs font-semibold"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-zinc-50 dark:hover:bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 transition-colors"
                   >
+                    <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                      <polyline points="7 10 12 15 17 10" />
+                      <line x1="12" x2="12" y1="15" y2="3" />
+                    </svg>
                     Download Gambar
                   </a>
                 </div>
@@ -259,54 +415,74 @@ export default function HomePage() {
           </section>
         )}
 
-        <section className="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4">
-          <h2 className="text-lg font-semibold">2. Galeri &amp; Riwayat Gambar</h2>
+        {/* 2. Galeri & Riwayat Gambar */}
+        <section className="space-y-4 pt-1">
+          <div className="flex items-end justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
+                2. Galeri &amp; Riwayat Gambar
+              </h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                Riwayat gambar 1:1 yang siap disalin tautannya atau digunakan di sistem auto-post.
+              </p>
+            </div>
+            <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 tabular-nums shrink-0">
+              {images.length} gambar
+            </span>
+          </div>
+
           {images.length === 0 ? (
-            <p className="text-sm text-slate-400">Belum ada gambar yang di-generate.</p>
+            <div className="bg-white dark:bg-zinc-900 border border-dashed border-zinc-300 dark:border-zinc-700 rounded-xl p-10 text-center">
+              <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                Belum ada gambar yang di-generate. Klik <strong className="text-zinc-700 dark:text-zinc-200">Generate Gambar Sekarang</strong> untuk membuat gambar pertama.
+              </p>
+            </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
               {images.map((img) => (
-                <div
+                <article
                   key={img.id}
-                  className="border border-slate-800 rounded-lg overflow-hidden bg-slate-950/60 flex flex-col"
+                  className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-3 flex flex-col gap-3"
                 >
                   <img
                     src={img.image_url!}
                     alt={`Gambar ${img.post_date}`}
-                    className="w-full aspect-square object-cover"
+                    className="w-full aspect-square rounded-lg object-cover border border-zinc-100 dark:border-zinc-800"
                   />
-                  <div className="p-3 space-y-2 text-xs flex-1 flex flex-col justify-between">
-                    <div>
-                      <p className="font-semibold text-slate-200">{img.post_date}</p>
-                      <p className="text-slate-400 line-clamp-2 mt-0.5">{img.image_prompt}</p>
-                    </div>
-                    <div className="flex gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => handleCopy(img.image_url!, 'URL gambar')}
-                        className="flex-1 rounded border border-slate-700 hover:bg-slate-800 py-1"
-                      >
-                        Copy URL
-                      </button>
-                      <a
-                        href={img.image_url!}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex-1 text-center rounded bg-slate-800 hover:bg-slate-700 py-1"
-                      >
-                        Buka
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteImage(img.id)}
-                        disabled={loading}
-                        className="rounded border border-rose-800/80 text-rose-300 hover:bg-rose-950/60 px-2.5 py-1 disabled:opacity-50"
-                      >
-                        Hapus
-                      </button>
-                    </div>
+                  <div className="space-y-1 flex-1 px-0.5">
+                    <p className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 tabular-nums">
+                      {img.post_date}
+                    </p>
+                    <p className="text-xs text-zinc-700 dark:text-zinc-300 line-clamp-2 leading-relaxed">
+                      {img.image_prompt}
+                    </p>
                   </div>
-                </div>
+                  <div className="grid grid-cols-3 gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(img.image_url!, 'URL gambar')}
+                      className="rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-zinc-50 dark:hover:bg-zinc-800 py-1.5 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 transition-colors"
+                    >
+                      Copy URL
+                    </button>
+                    <a
+                      href={img.image_url!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-center rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-zinc-50 dark:hover:bg-zinc-800 py-1.5 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 transition-colors"
+                    >
+                      Buka
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteImage(img.id)}
+                      disabled={loading}
+                      className="rounded-md border border-rose-200 dark:border-rose-900/70 bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-950/70 py-1.5 text-[11px] font-medium text-rose-700 dark:text-rose-300 transition-colors disabled:opacity-50"
+                    >
+                      Hapus
+                    </button>
+                  </div>
+                </article>
               ))}
             </div>
           )}
