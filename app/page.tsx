@@ -105,6 +105,24 @@ export default function HomePage() {
     }
   }
 
+  async function handleDeleteImage(id: string) {
+    if (!confirm('Hapus gambar ini dari galeri dan storage?')) return;
+    setLoading(true);
+    setStatusMsg('');
+    try {
+      const res = await fetch(`/api/logs/${id}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatusMsg(`Gagal menghapus: ${data.error}`);
+        return;
+      }
+      setStatusMsg('Gambar berhasil dihapus.');
+      await loadData();
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function handleCopy(text: string, label: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -120,7 +138,7 @@ export default function HomePage() {
         <header className="border-b border-slate-800 pb-4">
           <h1 className="text-2xl font-bold">Auto-Generate Image Studio</h1>
           <p className="text-sm text-slate-400">
-            Mesin generate image otomatis 5x/hari siap diintegrasikan ke sistem auto-post.
+            Mesin generate image otomatis (maks. 10 gambar/hari) siap diintegrasikan ke sistem auto-post.
           </p>
         </header>
 
@@ -179,7 +197,7 @@ export default function HomePage() {
               checked={autoGenerateEnabled}
               onChange={(e) => setAutoGenerateEnabled(e.target.checked)}
             />
-            Aktifkan Auto-Generate Terjadwal (maks. 5 gambar/hari: 08.00, 11.00, 14.00, 17.00, 20.00 WIB)
+            Aktifkan Auto-Generate Terjadwal (maks. 10 gambar/hari: 08.00, 11.00, 14.00, 17.00, 20.00 WIB)
           </label>
           <div className="flex flex-wrap gap-3 pt-2">
             <button
@@ -278,6 +296,14 @@ export default function HomePage() {
                       >
                         Buka
                       </a>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteImage(img.id)}
+                        disabled={loading}
+                        className="rounded border border-rose-800/80 text-rose-300 hover:bg-rose-950/60 px-2.5 py-1 disabled:opacity-50"
+                      >
+                        Hapus
+                      </button>
                     </div>
                   </div>
                 </div>

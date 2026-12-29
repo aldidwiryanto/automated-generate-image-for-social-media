@@ -1,4 +1,4 @@
-export const DAILY_IMAGE_LIMIT = 5;
+export const DAILY_IMAGE_LIMIT = 10;
 
 export const TOPIC_PRESETS = [
   'Tips bisnis digital dan pemasaran online',
