@@ -64,15 +64,45 @@ export default function HomePage() {
     document.documentElement.classList.toggle('dark', dark);
 
     const supabase = getSupabaseClient();
-    supabase.auth.getSession().then(({ data }) => {
+
+    const params = new URLSearchParams(window.location.search);
+    const urlError = params.get('error_description') || params.get('error');
+    if (urlError) {
+      setAuthKind('err');
+      setAuthMsg(`Login Google gagal: ${decodeURIComponent(urlError)}`);
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+
+    const code = params.get('code');
+    const initSession = async () => {
+      if (code) {
+        const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+        window.history.replaceState({}, '', window.location.pathname);
+        if (error) {
+          setAuthKind('err');
+          setAuthMsg(`Login Google gagal: ${error.message}`);
+          setAuthReady(true);
+          return;
+        }
+        const token = data.session?.access_token || null;
+        setAccessToken(token);
+        setUserEmail(data.session?.user?.email || null);
+        setAuthReady(true);
+        if (token) await loadData(token);
+        return;
+      }
+
+      const { data } = await supabase.auth.getSession();
       const token = data.session?.access_token || null;
       setAccessToken(token);
       setUserEmail(data.session?.user?.email || null);
       setAuthReady(true);
       if (token) {
-        loadData(token);
+        await loadData(token);
       }
-    });
+    };
+
+    initSession();
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       const token = session?.access_token || null;
