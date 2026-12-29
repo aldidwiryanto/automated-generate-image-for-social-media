@@ -8,7 +8,7 @@ interface PostLog {
   city: string;
   caption: string;
   image_url: string | null;
-  status: 'published' | 'failed';
+  status: 'published' | 'failed' | 'draft';
   error_message: string | null;
   created_at: string;
 }
@@ -154,10 +154,31 @@ export default function HomePage() {
         caption: data.caption,
         imageDataUrl: data.imageDataUrl,
       });
-      setStatusMsg(`Preview berhasil dibuat untuk kota ${data.city}! (Tidak diposting ke Instagram.)`);
+      setStatusMsg(`Preview berhasil dibuat & disimpan sebagai Draft untuk kota ${data.city}!`);
+      await loadDashboard();
     } finally {
       setLoading(false);
     }
+  }
+
+  async function handleCopyCaption(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatusMsg('Caption berhasil disalin ke clipboard!');
+    } catch {
+      setStatusMsg('Gagal menyalin caption. Silakan blok dan salin manual.');
+    }
+  }
+
+  function handleDownloadImage(src: string, filename: string) {
+    const a = document.createElement('a');
+    a.href = src;
+    a.download = filename;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
   }
 
   async function handlePostNow() {
@@ -316,10 +337,10 @@ export default function HomePage() {
 
         {preview && (
           <section className="bg-slate-900 border border-indigo-800/70 rounded-xl p-6 space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h2 className="text-lg font-semibold">Hasil Preview Generate · {preview.city}</h2>
-              <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-950 text-indigo-300 border border-indigo-800">
-                Preview (Belum Diposting)
+              <span className="text-xs px-2.5 py-0.5 rounded-full bg-indigo-950 text-indigo-300 border border-indigo-800">
+                Draft / Preview
               </span>
             </div>
             <div className="flex flex-col md:flex-row gap-5">
@@ -328,15 +349,38 @@ export default function HomePage() {
                 alt={`Preview ${preview.city}`}
                 className="w-full md:w-64 h-64 rounded-lg object-cover border border-slate-800 shrink-0"
               />
-              <p className="text-sm text-slate-200 whitespace-pre-line flex-1">{preview.caption}</p>
+              <div className="flex flex-col justify-between gap-4 flex-1">
+                <p className="text-sm text-slate-200 whitespace-pre-line">{preview.caption}</p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleCopyCaption(preview.caption)}
+                    className="rounded-lg border border-slate-700 hover:bg-slate-800 px-3 py-1.5 text-xs font-semibold"
+                  >
+                    Copy Caption
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleDownloadImage(
+                        preview.imageDataUrl,
+                        `konten-${preview.city.toLowerCase().replace(/\s+/g, '-')}.jpg`
+                      )
+                    }
+                    className="rounded-lg bg-slate-800 hover:bg-slate-700 px-3 py-1.5 text-xs font-semibold"
+                  >
+                    Download Gambar
+                  </button>
+                </div>
+              </div>
             </div>
           </section>
         )}
 
         <section className="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4">
-          <h2 className="text-lg font-semibold">Riwayat Auto-Post (Limit 1 Gambar/Hari)</h2>
+          <h2 className="text-lg font-semibold">Riwayat Generate &amp; Auto-Post</h2>
           {logs.length === 0 ? (
-            <p className="text-sm text-slate-400">Belum ada riwayat posting.</p>
+            <p className="text-sm text-slate-400">Belum ada riwayat generate atau posting.</p>
           ) : (
             <div className="space-y-3">
               {logs.map((log) => (
@@ -348,14 +392,44 @@ export default function HomePage() {
                       className="w-24 h-24 rounded-lg object-cover border border-slate-800 shrink-0"
                     />
                   )}
-                  <div className="space-y-1 text-sm flex-1">
-                    <div className="flex items-center justify-between">
+                  <div className="space-y-2 text-sm flex-1">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold text-slate-200">{log.city} · {log.post_date}</span>
-                      <span className={`text-xs px-2 py-0.5 rounded-full ${log.status === 'published' ? 'bg-emerald-950 text-emerald-300 border border-emerald-800' : 'bg-rose-950 text-rose-300 border border-rose-800'}`}>
-                        {log.status === 'published' ? 'Terpublish' : 'Gagal'}
+                      <span
+                        className={`text-xs px-2 py-0.5 rounded-full border ${
+                          log.status === 'published'
+                            ? 'bg-emerald-950 text-emerald-300 border-emerald-800'
+                            : log.status === 'draft'
+                            ? 'bg-indigo-950 text-indigo-300 border-indigo-800'
+                            : 'bg-rose-950 text-rose-300 border-rose-800'
+                        }`}
+                      >
+                        {log.status === 'published' ? 'Terpublish' : log.status === 'draft' ? 'Draft' : 'Gagal'}
                       </span>
                     </div>
                     <p className="text-slate-300 whitespace-pre-line">{log.caption}</p>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {log.caption && log.caption !== '-' && (
+                        <button
+                          type="button"
+                          onClick={() => handleCopyCaption(log.caption)}
+                          className="rounded border border-slate-700 hover:bg-slate-800 px-2.5 py-1 text-xs"
+                        >
+                          Copy Caption
+                        </button>
+                      )}
+                      {log.image_url && (
+                        <a
+                          href={log.image_url}
+                          download={`konten-${log.city.toLowerCase().replace(/\s+/g, '-')}-${log.post_date}.jpg`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="rounded border border-slate-700 hover:bg-slate-800 px-2.5 py-1 text-xs"
+                        >
+                          Buka / Download Gambar
+                        </a>
+                      )}
+                    </div>
                     {log.error_message && <p className="text-xs text-rose-400">{log.error_message}</p>}
                   </div>
                 </div>
