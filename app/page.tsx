@@ -577,10 +577,6 @@ export default function HomePage() {
               Masuk dengan Akun Google
             </button>
           </div>
-
-          <p className="text-center text-xs text-zinc-500 dark:text-zinc-500">
-            Akses khusus tim internal untuk integrasi sistem auto-post.
-          </p>
         </div>
       </main>
     );
