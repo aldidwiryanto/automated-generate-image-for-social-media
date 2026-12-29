@@ -25,6 +25,7 @@ export default function HomePage() {
   const [statusMsg, setStatusMsg] = useState('');
   const [loading, setLoading] = useState(false);
   const [logs, setLogs] = useState<PostLog[]>([]);
+  const [preview, setPreview] = useState<{ city: string; caption: string; imageDataUrl: string } | null>(null);
 
   useEffect(() => {
     loadDashboard();
@@ -104,6 +105,61 @@ export default function HomePage() {
     }
   }
 
+  async function handleDetectIg() {
+    setLoading(true);
+    setStatusMsg('Mencari Instagram Business Account ID dari token Meta...');
+    try {
+      const res = await fetch('/api/detect-ig', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ meta_access_token: metaToken }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setStatusMsg(`Deteksi gagal: ${data.error}`);
+        return;
+      }
+      const first = data.accounts[0];
+      setIgUserId(first.igUserId);
+      setStatusMsg(
+        `Berhasil menemukan ID Instagram: ${first.igUserId}${first.username ? ` (@${first.username})` : ''} dari Page "${first.pageName}". Klik Simpan Pengaturan untuk menyimpan.`
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handlePreviewGenerate() {
+    setLoading(true);
+    setPreview(null);
+    setStatusMsg('Sedang generate preview 1 caption & 1 gambar dari Google Gemini...');
+    try {
+      const res = await fetch('/api/preview-generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          gemini_api_key: geminiKey,
+          content_topic: contentTopic,
+          image_style: imageStyle,
+          cities,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatusMsg(`Preview gagal: ${data.error}`);
+        return;
+      }
+      setPreview({
+        city: data.city,
+        caption: data.caption,
+        imageDataUrl: data.imageDataUrl,
+      });
+      setStatusMsg(`Preview berhasil dibuat untuk kota ${data.city}! (Tidak diposting ke Instagram.)`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function handlePostNow() {
     setLoading(true);
     setStatusMsg('Sedang generate caption & 1 gambar, lalu publish ke Instagram...');
@@ -142,7 +198,7 @@ export default function HomePage() {
         )}
 
         <form onSubmit={handleSaveConfig} className="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-5">
-          <h2 className="text-lg font-semibold">1. Kredensial Akses (Tanpa Coding)</h2>
+          <h2 className="text-lg font-semibold">1. Kredensial Akses</h2>
           <div className="grid gap-4 md:grid-cols-2">
             <label className="block space-y-1 text-sm md:col-span-2">
               <span className="text-slate-300">Meta Developers Access Token</span>
@@ -225,11 +281,27 @@ export default function HomePage() {
             </button>
             <button
               type="button"
+              onClick={handleDetectIg}
+              disabled={loading}
+              className="rounded-lg border border-blue-700 text-blue-200 hover:bg-blue-950/60 px-4 py-2 text-sm font-semibold disabled:opacity-50"
+            >
+              Ambil ID Instagram Otomatis
+            </button>
+            <button
+              type="button"
               onClick={handleTestMeta}
               disabled={loading}
               className="rounded-lg border border-slate-700 hover:bg-slate-800 px-4 py-2 text-sm font-semibold disabled:opacity-50"
             >
               Test Koneksi Meta
+            </button>
+            <button
+              type="button"
+              onClick={handlePreviewGenerate}
+              disabled={loading}
+              className="rounded-lg bg-indigo-600 hover:bg-indigo-500 px-4 py-2 text-sm font-semibold disabled:opacity-50"
+            >
+              Preview Generate (Tanpa Post IG)
             </button>
             <button
               type="button"
@@ -241,6 +313,25 @@ export default function HomePage() {
             </button>
           </div>
         </form>
+
+        {preview && (
+          <section className="bg-slate-900 border border-indigo-800/70 rounded-xl p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-semibold">Hasil Preview Generate · {preview.city}</h2>
+              <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-950 text-indigo-300 border border-indigo-800">
+                Preview (Belum Diposting)
+              </span>
+            </div>
+            <div className="flex flex-col md:flex-row gap-5">
+              <img
+                src={preview.imageDataUrl}
+                alt={`Preview ${preview.city}`}
+                className="w-full md:w-64 h-64 rounded-lg object-cover border border-slate-800 shrink-0"
+              />
+              <p className="text-sm text-slate-200 whitespace-pre-line flex-1">{preview.caption}</p>
+            </div>
+          </section>
+        )}
 
         <section className="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4">
           <h2 className="text-lg font-semibold">Riwayat Auto-Post (Limit 1 Gambar/Hari)</h2>
