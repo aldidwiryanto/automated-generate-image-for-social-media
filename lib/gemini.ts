@@ -55,17 +55,26 @@ export async function generateImage({
   const seed = Math.floor(Math.random() * 1_000_000);
   const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(imagePrompt)}?width=1024&height=1024&nologo=true&seed=${seed}`;
 
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new Error(`Pollinations image error (${res.status})`);
+  let lastStatus = 0;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const res = await fetch(url);
+    if (res.ok) {
+      const contentType = res.headers.get('content-type') || 'image/jpeg';
+      const arrayBuffer = await res.arrayBuffer();
+      const buffer = Buffer.from(arrayBuffer);
+      if (buffer.length > 0) {
+        return { buffer, mimeType: contentType, prompt: imagePrompt };
+      }
+      throw new Error('Provider gambar mengembalikan file kosong.');
+    }
+
+    lastStatus = res.status;
+    const retryable = [429, 502, 503, 504].includes(res.status);
+    if (!retryable || attempt === 3) break;
+    await new Promise((resolve) => setTimeout(resolve, attempt * 1500));
   }
 
-  const contentType = res.headers.get('content-type') || 'image/jpeg';
-  const arrayBuffer = await res.arrayBuffer();
-  const buffer = Buffer.from(arrayBuffer);
-  if (buffer.length === 0) {
-    throw new Error('Provider gambar mengembalikan file kosong.');
-  }
-
-  return { buffer, mimeType: contentType, prompt: imagePrompt };
+  throw new Error(
+    `Server gambar (Pollinations.ai) sedang sibuk (${lastStatus}). Silakan coba klik Generate lagi beberapa saat lagi.`
+  );
 }
