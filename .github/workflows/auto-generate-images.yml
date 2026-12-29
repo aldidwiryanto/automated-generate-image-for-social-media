@@ -1,0 +1,21 @@
+name: Auto-Generate Images (5x Daily)
+
+on:
+  schedule:
+    # 08:00, 11:00, 14:00, 17:00, 20:00 WIB (UTC+7)
+    - cron: '0 1,4,7,10,13 * * *'
+  workflow_dispatch:
+
+jobs:
+  trigger-generate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Call Vercel cron endpoint
+        run: |
+          if [ -n "${{ secrets.CRON_SECRET }}" ]; then
+            curl -fsSL -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+              "https://automated-generate-image-for-social.vercel.app/api/cron/daily-post"
+          else
+            curl -fsSL \
+              "https://automated-generate-image-for-social.vercel.app/api/cron/daily-post"
+          fi

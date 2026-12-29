@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { STYLE_PRESETS, TOPIC_PRESETS, pickDifferent } from '@/lib/presets';
 
 interface ImageLog {
   id: string;
@@ -9,34 +10,6 @@ interface ImageLog {
   image_url: string | null;
   status: string;
   created_at: string;
-}
-
-const TOPIC_PRESETS = [
-  'Tips bisnis digital dan pemasaran online',
-  'Strategi promosi UMKM agar makin dikenal',
-  'Panduan membangun brand yang dipercaya pelanggan',
-  'Optimasi konten media sosial untuk meningkatkan penjualan',
-  'Ide layanan kreatif untuk bisnis lokal di era digital',
-  'Pentingnya website profesional untuk pertumbuhan usaha',
-  'Tips melayani pelanggan online dengan cepat dan ramah',
-  'Cara memanfaatkan tren digital untuk menjangkau pasar baru',
-];
-
-const STYLE_PRESETS = [
-  'Modern minimalist editorial illustration, clean lighting, high contrast',
-  'Isometric 3D clay render, soft studio lighting, sleek pastel palette',
-  'Vibrant flat vector illustration, bold geometric shapes, crisp composition',
-  'Premium commercial studio photography aesthetic, soft shadows, clean background',
-  'Warm modern magazine collage style, subtle grain texture, balanced layout',
-  'Sleek futuristic glassmorphism aesthetic, subtle blue and teal glow, minimalist',
-  'Clean Scandinavian lifestyle illustration, airy composition, natural tones',
-  'Bold minimalist poster art, sharp focal object, negative space',
-];
-
-function pickDifferent(list: string[], current: string): string {
-  const options = list.filter((item) => item !== current);
-  const pool = options.length > 0 ? options : list;
-  return pool[Math.floor(Math.random() * pool.length)];
 }
 
 export default function HomePage() {
@@ -147,7 +120,7 @@ export default function HomePage() {
         <header className="border-b border-slate-800 pb-4">
           <h1 className="text-2xl font-bold">Auto-Generate Image Studio</h1>
           <p className="text-sm text-slate-400">
-            Mesin generate image otomatis 1x/hari siap diintegrasikan ke sistem auto-post.
+            Mesin generate image otomatis 5x/hari siap diintegrasikan ke sistem auto-post.
           </p>
         </header>
 
@@ -206,7 +179,7 @@ export default function HomePage() {
               checked={autoGenerateEnabled}
               onChange={(e) => setAutoGenerateEnabled(e.target.checked)}
             />
-            Aktifkan Auto-Generate Terjadwal (maks. 1 gambar/hari jam 09:00 WIB)
+            Aktifkan Auto-Generate Terjadwal (maks. 5 gambar/hari: 08.00, 11.00, 14.00, 17.00, 20.00 WIB)
           </label>
           <div className="flex flex-wrap gap-3 pt-2">
             <button

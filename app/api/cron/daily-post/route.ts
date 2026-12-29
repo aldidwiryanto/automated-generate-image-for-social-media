@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { generateImage } from '@/lib/gemini';
+import { DAILY_IMAGE_LIMIT, STYLE_PRESETS, TOPIC_PRESETS, pickRandom } from '@/lib/presets';
 import { getSupabaseAdmin } from '@/lib/supabase';
 
 function getTodayDateWIB(): string {
@@ -30,24 +31,29 @@ export async function GET(request: Request) {
   const results = [];
   for (const config of configs || []) {
     try {
-      const { data: existing } = await supabase
+      const { count } = await supabase
         .from('post_logs')
-        .select('id, image_url')
+        .select('id', { count: 'exact', head: true })
         .eq('user_id', config.user_id)
         .eq('post_date', today)
-        .not('image_url', 'is', null)
-        .limit(1);
+        .not('image_url', 'is', null);
 
-      if (existing && existing.length > 0) {
-        results.push({ user_id: config.user_id, ok: true, skipped: true });
+      const generatedToday = count ?? 0;
+      if (generatedToday >= DAILY_IMAGE_LIMIT) {
+        results.push({
+          user_id: config.user_id,
+          ok: true,
+          skipped: true,
+          reason: `Kuota harian ${DAILY_IMAGE_LIMIT} gambar/hari sudah terpenuhi.`,
+        });
         continue;
       }
 
-      const generated = await generateImage({
-        topic: config.content_topic || 'Modern digital business growth illustration',
-        style: config.image_style || 'Modern minimalist editorial illustration, clean lighting',
-        city: 'Indonesia',
-      });
+      // Gunakan topik & gaya acak agar 5 gambar/hari selalu bervariasi
+      const topic = pickRandom(TOPIC_PRESETS) || config.content_topic;
+      const style = pickRandom(STYLE_PRESETS) || config.image_style;
+
+      const generated = await generateImage({ topic, style, city: '' });
 
       const ext = generated.mimeType.includes('jpeg') ? 'jpg' : 'png';
       const filePath = `${config.user_id}/daily-${today}-${Date.now()}.${ext}`;
@@ -72,7 +78,13 @@ export async function GET(request: Request) {
         status: 'draft',
       });
 
-      results.push({ user_id: config.user_id, ok: true, skipped: false, imageUrl: publicData.publicUrl });
+      results.push({
+        user_id: config.user_id,
+        ok: true,
+        skipped: false,
+        countToday: generatedToday + 1,
+        imageUrl: publicData.publicUrl,
+      });
     } catch (err) {
       results.push({
         user_id: config.user_id,
@@ -82,5 +94,5 @@ export async function GET(request: Request) {
     }
   }
 
-  return NextResponse.json({ processed: results.length, results });
+  return NextResponse.json({ limitPerDay: DAILY_IMAGE_LIMIT, processed: results.length, results });
 }

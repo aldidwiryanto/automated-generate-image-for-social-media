@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { generateImage } from '@/lib/gemini';
+import { DAILY_IMAGE_LIMIT } from '@/lib/presets';
 import { getSupabaseAdmin, getUserFromRequest } from '@/lib/supabase';
 
 function getTodayDateWIB(): string {
@@ -25,19 +26,17 @@ export async function POST(request: Request) {
     const today = getTodayDateWIB();
 
     if (enforceDailyLimit) {
-      const { data: existing } = await supabase
+      const { count } = await supabase
         .from('post_logs')
-        .select('id, image_url')
+        .select('id', { count: 'exact', head: true })
         .eq('user_id', user.id)
         .eq('post_date', today)
-        .not('image_url', 'is', null)
-        .limit(1);
+        .not('image_url', 'is', null);
 
-      if (existing && existing.length > 0) {
+      if ((count ?? 0) >= DAILY_IMAGE_LIMIT) {
         return NextResponse.json({
           skipped: true,
-          message: 'Kuota harian (1 gambar/hari) sudah terpenuhi hari ini.',
-          imageUrl: existing[0].image_url,
+          message: `Kuota harian (${DAILY_IMAGE_LIMIT} gambar/hari) sudah terpenuhi hari ini.`,
         });
       }
     }
