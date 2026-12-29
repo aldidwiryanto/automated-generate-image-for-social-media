@@ -55,3 +55,6 @@ npm run dev
 ```
 
 Buka `http://localhost:3000`.
+
+## Credits
+Built with assistance from **Antigravity** (Google DeepMind).
