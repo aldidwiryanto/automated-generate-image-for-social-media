@@ -566,7 +566,7 @@ export default function HomePage() {
               type="button"
               onClick={handleGoogleLogin}
               disabled={authLoading}
-              className="w-full inline-flex items-center justify-center gap-2.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-zinc-50 dark:hover:bg-zinc-900 py-2.5 text-xs font-semibold text-zinc-800 dark:text-zinc-200 transition-colors disabled:opacity-50"
+              className="w-full inline-flex items-center justify-center gap-2.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-zinc-100 hover:border-zinc-300 hover:shadow-sm hover:-translate-y-[1px] dark:hover:bg-zinc-900 dark:hover:border-zinc-500 active:translate-y-0 active:scale-[0.99] py-2.5 text-xs font-semibold text-zinc-800 dark:text-zinc-200 transition-all duration-200 cursor-pointer disabled:opacity-50"
             >
               <svg className="h-4 w-4" viewBox="0 0 24 24">
                 <path fill="#4285F4" d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z" />
