@@ -49,7 +49,9 @@ export async function generateImage({
   style: string;
   city: string;
 }): Promise<{ buffer: Buffer; mimeType: string; prompt: string }> {
-  const imagePrompt = `Square social media visual about ${topic}, subtle local inspiration from ${city} Indonesia, ${style}, clean composition, no text`;
+  const locationHint =
+    city && city.toLowerCase() !== 'indonesia' ? `subtle local inspiration from ${city} Indonesia, ` : '';
+  const imagePrompt = `Square social media visual about ${topic}, ${locationHint}${style}, clean composition, no text`;
   const seed = Math.floor(Math.random() * 1_000_000);
   const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(imagePrompt)}?width=1024&height=1024&nologo=true&seed=${seed}`;
 

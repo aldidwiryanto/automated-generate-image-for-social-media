@@ -26,10 +26,8 @@ export default function HomePage() {
     imageDataUrl: string;
     prompt: string;
   } | null>(null);
-  const [endpointUrl, setEndpointUrl] = useState('/api/latest-image');
 
   useEffect(() => {
-    setEndpointUrl(`${window.location.origin}/api/latest-image`);
     loadData();
   }, []);
 
@@ -183,25 +181,6 @@ export default function HomePage() {
           </div>
         </form>
 
-        <section className="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-3">
-          <h2 className="text-lg font-semibold">2. Endpoint Integrasi (Untuk Sistem Auto-Post)</h2>
-          <p className="text-sm text-slate-400">
-            Sistem auto-post (caption &amp; rotasi kota) cukup memanggil endpoint ini untuk mengambil URL gambar terbaru hari ini:
-          </p>
-          <div className="flex flex-col sm:flex-row gap-2">
-            <code className="flex-1 rounded-lg bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-emerald-300 overflow-x-auto">
-              GET {endpointUrl}
-            </code>
-            <button
-              type="button"
-              onClick={() => handleCopy(endpointUrl, 'URL endpoint')}
-              className="rounded-lg border border-slate-700 hover:bg-slate-800 px-3 py-2 text-xs font-semibold shrink-0"
-            >
-              Copy URL
-            </button>
-          </div>
-        </section>
-
         {latestPreview && (
           <section className="bg-slate-900 border border-emerald-800/70 rounded-xl p-6 space-y-4">
             <div className="flex items-center justify-between">
@@ -244,7 +223,7 @@ export default function HomePage() {
         )}
 
         <section className="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4">
-          <h2 className="text-lg font-semibold">3. Galeri &amp; Riwayat Gambar</h2>
+          <h2 className="text-lg font-semibold">2. Galeri &amp; Riwayat Gambar</h2>
           {images.length === 0 ? (
             <p className="text-sm text-slate-400">Belum ada gambar yang di-generate.</p>
           ) : (
