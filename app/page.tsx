@@ -32,6 +32,7 @@ export default function HomePage() {
   const [loading, setLoading] = useState(false);
   const [images, setImages] = useState<ImageLog[]>([]);
   const [isDark, setIsDark] = useState(false);
+  const [todayWIB, setTodayWIB] = useState('');
   const [latestPreview, setLatestPreview] = useState<{
     date: string;
     imageUrl: string | null;
@@ -40,6 +41,7 @@ export default function HomePage() {
   } | null>(null);
 
   useEffect(() => {
+    setTodayWIB(getTodayDateWIB());
     const savedTheme = localStorage.getItem('studio-theme');
     const dark = savedTheme === 'dark';
     setIsDark(dark);
@@ -163,8 +165,7 @@ export default function HomePage() {
     }
   }
 
-  const todayWIB = getTodayDateWIB();
-  const todayCount = images.filter((img) => img.post_date === todayWIB).length;
+  const todayCount = todayWIB ? images.filter((img) => img.post_date === todayWIB).length : 0;
 
   return (
     <main className="min-h-screen bg-[#fafafa] dark:bg-[#09090b] text-zinc-900 dark:text-zinc-100 transition-colors">
