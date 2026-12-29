@@ -18,7 +18,7 @@ export async function generateCaption({
   ].join('\n');
 
   const res = await fetch(
-    `${GEMINI_API_BASE}/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+    `${GEMINI_API_BASE}/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(apiKey)}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -53,7 +53,7 @@ export async function generateImage({
   const imagePrompt = `Create a square (1:1) social media visual about "${topic}" with subtle local inspiration from ${city}, Indonesia. Visual style: ${style}. Clean composition, no cluttered text.`;
 
   const res = await fetch(
-    `${GEMINI_API_BASE}/gemini-2.5-flash-image:generateContent?key=${encodeURIComponent(apiKey)}`,
+    `${GEMINI_API_BASE}/gemini-3.1-flash-image:generateContent?key=${encodeURIComponent(apiKey)}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
