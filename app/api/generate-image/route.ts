@@ -10,6 +10,8 @@ import {
 import { DAILY_IMAGE_LIMIT, applyCityHashtag } from '@/lib/presets';
 import { getSupabaseAdmin, getUserFromRequest } from '@/lib/supabase';
 
+export const maxDuration = 60;
+
 function getTodayDateWIB(): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Jakarta',

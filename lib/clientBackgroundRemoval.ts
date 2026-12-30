@@ -2,8 +2,8 @@
 
 export type CutoutProgressCallback = (label: string, percent: number | null) => void;
 
-async function decodeToCanvas(file: File, maxSide: number): Promise<HTMLCanvasElement> {
-  const bitmap = await createImageBitmap(file);
+async function decodeToCanvas(source: Blob, maxSide: number): Promise<HTMLCanvasElement> {
+  const bitmap = await createImageBitmap(source);
   try {
     const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
     const width = Math.max(1, Math.round(bitmap.width * scale));
@@ -18,6 +18,14 @@ async function decodeToCanvas(file: File, maxSide: number): Promise<HTMLCanvasEl
   } finally {
     bitmap.close();
   }
+}
+
+async function canvasToBlob(
+  canvas: HTMLCanvasElement,
+  type: string,
+  quality: number
+): Promise<Blob | null> {
+  return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
 }
 
 async function detectTransparentBackground(file: File): Promise<boolean> {
@@ -53,34 +61,36 @@ async function detectTransparentBackground(file: File): Promise<boolean> {
   }
 }
 
-async function prepareImageForAi(file: File): Promise<Blob> {
-  try {
-    const canvas = await decodeToCanvas(file, 1600);
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, 'image/png', 1)
-    );
-    return blob || file;
-  } catch {
-    return file;
-  }
-}
-
 export async function removePhotoBackgroundClient(
   file: File,
   onProgress?: CutoutProgressCallback
-): Promise<{ blob: Blob; skippedAi: boolean }> {
+): Promise<{ blob: Blob; originalBlob: Blob | null; skippedAi: boolean }> {
   const alreadyCutout = await detectTransparentBackground(file);
   if (alreadyCutout) {
-    return { blob: file, skippedAi: true };
+    // Cap huge already-transparent PNGs so upload always stays safely under Vercel's 4.5 MB limit
+    try {
+      const canvas = await decodeToCanvas(file, 1280);
+      const capped = await canvasToBlob(canvas, 'image/png', 1);
+      return { blob: capped || file, originalBlob: null, skippedAi: true };
+    } catch {
+      return { blob: file, originalBlob: null, skippedAi: true };
+    }
   }
 
   onProgress?.('Menyiapkan foto...', 5);
-  const preparedBlob = await prepareImageForAi(file);
+  // Decode once so cutout mask and original backdrop share exact pixel dimensions & orientation
+  const normalizedCanvas = await decodeToCanvas(file, 1280);
+  const [preparedPng, normalizedOrigJpg] = await Promise.all([
+    canvasToBlob(normalizedCanvas, 'image/png', 1),
+    canvasToBlob(normalizedCanvas, 'image/jpeg', 0.88),
+  ]);
+
+  const aiInput = preparedPng || file;
 
   onProgress?.('Memuat model AI pemotong background...', 10);
   const { removeBackground } = await import('@imgly/background-removal');
 
-  const resultBlob = await removeBackground(preparedBlob, {
+  const resultBlob = await removeBackground(aiInput, {
     model: 'isnet_fp16',
     device: 'cpu',
     rescale: true,
@@ -102,5 +112,9 @@ export async function removePhotoBackgroundClient(
     },
   });
 
-  return { blob: resultBlob, skippedAi: false };
+  return {
+    blob: resultBlob,
+    originalBlob: normalizedOrigJpg || file,
+    skippedAi: false,
+  };
 }
