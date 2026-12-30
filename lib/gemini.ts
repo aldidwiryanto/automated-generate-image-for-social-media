@@ -10,9 +10,9 @@ export function buildSmartCaption({ topic, city }: { topic: string; city?: strin
     `Waktunya upgrade kompetensi Anda bersama ${cleanTopic}${loc}.`,
   ];
   const ctas = [
-    'Kuota terbatas — amankan kursi Anda sekarang dan hubungi kami melalui DM atau tautan di bio!',
-    'Daftar sekarang sebelum kuota penuh. Info lengkap tersedia di bio!',
-    'Ajak rekan atau tim Anda untuk ikut belajar bersama. Klik tautan di bio untuk pendaftaran!',
+    'Kuota terbatas. Amankan kursi Anda sekarang lewat DM atau tautan di bio.',
+    'Daftar sekarang sebelum kuota penuh. Info lengkap tersedia di bio.',
+    'Ajak rekan atau tim Anda untuk ikut belajar bareng. Klik tautan di bio untuk pendaftaran.',
   ];
   const intro = intros[Math.floor(Math.random() * intros.length)];
   const cta = ctas[Math.floor(Math.random() * ctas.length)];
@@ -30,11 +30,11 @@ export async function generateCaption({
   city: string;
 }): Promise<string> {
   const prompt = [
-    `Buat 1 caption media sosial (Instagram) berbahasa Indonesia yang menarik, natural, dan ringkas (maksimal 120 kata).`,
-    `Topik utama: ${topic}`,
-    `Kota target hari ini: ${city}`,
-    `Sertakan nama kota "${city}" secara natural di dalam kalimat, akhiri dengan ajakan bertindak (CTA) singkat dan 3-5 hashtag relevan.`,
-    `Jangan gunakan markdown bold/italic atau tanda kutip pembungkus.`,
+    `Tulis 1 caption Instagram berbahasa Indonesia yang lugas, natural, dan terasa ditulis langsung oleh admin penyelenggara acara (maksimal 100 kata).`,
+    `Topik acara: ${topic}`,
+    `Kota target: ${city}`,
+    `Sebut nama kota "${city}" secara wajar di dalam kalimat, tutup dengan ajakan daftar yang spesifik dan 3-5 hashtag relevan.`,
+    `Aturan ketat: jangan pakai tanda pisah panjang (em dash), jangan pakai emoji, jangan pakai markdown bold/italic, jangan pakai kalimat klise AI, dan jangan bungkus dengan tanda kutip.`,
   ].join('\n');
 
   const res = await fetch(
@@ -70,8 +70,8 @@ export async function generateImage({
   city: string;
 }): Promise<{ buffer: Buffer; mimeType: string; prompt: string }> {
   const locationHint =
-    city && city.toLowerCase() !== 'indonesia' ? `for an event in ${city} Indonesia, ` : '';
-  const imagePrompt = `Vertical 4:5 official Indonesian campus training poster background about ${topic}, ${locationHint}${style}, light blue and white clean background with soft subtle wavy texture and curved line accents, subtle yellow highlight, wide clean bright space at the top for headline, centered portrait of two friendly smiling young Indonesian speakers in formal black attire facing camera with soft studio lighting, clean bright empty lower third space for info cards, strictly NO text, NO letters, NO words, NO numbers, NO QR code, NO logos, NO watermark`;
+    city && city.toLowerCase() !== 'indonesia' ? `inspired by modern architecture in ${city} Indonesia, ` : '';
+  const imagePrompt = `Abstract vertical 4:5 official training poster background texture, ${locationHint}${style}, airy ice blue and crisp white studio backdrop with subtle layered fluid geometric waves, soft architectural light beams, subtle warm gold accent line, clean bright open center and top space, pure abstract graphic backdrop only, strictly NO people, NO person, NO human, NO face, NO portrait, NO silhouette, NO characters, NO text, NO letters, NO words, NO numbers, NO QR code, NO logos, NO watermark`;
   const seed = Math.floor(Math.random() * 1_000_000);
   const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(imagePrompt)}?width=1080&height=1350&nologo=true&seed=${seed}`;
 

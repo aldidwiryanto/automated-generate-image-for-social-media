@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import {
   DAILY_IMAGE_LIMIT,
   DEFAULT_POSTER_META,
+  LEGACY_DEFAULT_SPEAKER_1,
   type PosterMeta,
   STYLE_PRESETS,
   TOPIC_PRESETS,
@@ -61,6 +62,7 @@ export default function HomePage() {
   const [statusMsg, setStatusMsg] = useState('');
   const [statusKind, setStatusKind] = useState<'ok' | 'info' | 'err'>('info');
   const [loading, setLoading] = useState(false);
+  const [uploadingSpeaker, setUploadingSpeaker] = useState(false);
   const [images, setImages] = useState<ImageLog[]>([]);
   const [isDark, setIsDark] = useState(false);
   const [todayWIB, setTodayWIB] = useState('');
@@ -173,7 +175,11 @@ export default function HomePage() {
           setScheduleHour(Number(config.schedule_hour));
         }
         if (config.poster_meta && typeof config.poster_meta === 'object') {
-          setPosterMeta({ ...DEFAULT_POSTER_META, ...config.poster_meta });
+          const nextMeta: PosterMeta = { ...DEFAULT_POSTER_META, ...config.poster_meta };
+          if (!nextMeta.narasumber_1 || nextMeta.narasumber_1.trim() === LEGACY_DEFAULT_SPEAKER_1) {
+            nextMeta.narasumber_1 = DEFAULT_POSTER_META.narasumber_1;
+          }
+          setPosterMeta(nextMeta);
         }
         setAutoGenerateEnabled(Boolean(config.auto_post_enabled));
       }
@@ -273,6 +279,36 @@ export default function HomePage() {
     setImages([]);
     setLatestPreview(null);
     setStatusMsg('');
+  }
+
+  async function handleUploadSpeakerPhoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setUploadingSpeaker(true);
+    notify('Mengunggah & merapikan foto narasumber...', 'info');
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const headers: Record<string, string> = {};
+      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+
+      const res = await fetch('/api/upload-speaker', {
+        method: 'POST',
+        headers,
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        notify(data.error || 'Gagal mengunggah foto narasumber.', 'err');
+        return;
+      }
+      setPosterMeta((prev) => ({ ...prev, foto_narasumber: data.url }));
+      notify('Foto narasumber diperbarui. Klik Simpan Pengaturan untuk mengunci ke jadwal harian.', 'ok');
+    } finally {
+      setUploadingSpeaker(false);
+    }
   }
 
   async function handleSaveConfig(e: React.FormEvent) {
@@ -942,7 +978,7 @@ export default function HomePage() {
 
             <label className="block space-y-1.5 text-sm">
               <span className="font-medium text-zinc-800 dark:text-zinc-200 text-xs">
-                Google Gemini API Key (Opsional — untuk caption AI otomatis)
+                Google Gemini API Key (Opsional, untuk caption AI otomatis)
               </span>
               <input
                 type="password"
@@ -953,12 +989,57 @@ export default function HomePage() {
               />
             </label>
 
-            {/* Detail Teks Poster (Dirender Tajam via Template di Atas Background AI) */}
+            {/* Detail Teks Poster & Foto Narasumber Tunggal */}
             <details className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/50 p-4">
               <summary className="cursor-pointer text-xs font-semibold text-zinc-800 dark:text-zinc-200 select-none">
-                Detail Teks Poster (Judul, Narasumber, Tanggal, Lokasi, Benefit &amp; Kontak — anti-typo)
+                Detail Poster &amp; Narasumber (Foto, Judul, Jadwal, Benefit, Kontak)
               </summary>
               <div className="grid gap-3 sm:grid-cols-2 mt-4">
+                <div className="sm:col-span-2 flex flex-col sm:flex-row sm:items-center gap-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/80 p-3">
+                  <div className="h-20 w-16 rounded-lg border border-sky-200/80 dark:border-zinc-700 bg-gradient-to-b from-sky-50 to-blue-100/70 dark:from-zinc-800 dark:to-zinc-900 overflow-hidden flex items-end justify-center shrink-0 pt-1">
+                    <img
+                      src={posterMeta.foto_narasumber || '/speaker-default.png'}
+                      alt="Foto narasumber"
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  </div>
+                  <div className="flex-1 space-y-2">
+                    <label className="block space-y-1 text-xs">
+                      <span className="font-medium text-zinc-700 dark:text-zinc-300">
+                        Narasumber Tunggal (Nama | Jabatan)
+                      </span>
+                      <input
+                        type="text"
+                        value={posterMeta.narasumber_1}
+                        onChange={(e) => setPosterMeta({ ...posterMeta, narasumber_1: e.target.value })}
+                        placeholder="Aldi Dwi Ryanto | Pemateri Pelatihan"
+                        className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-xs"
+                      />
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-[0.98] px-2.5 py-1 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 cursor-pointer transition-all">
+                        <input
+                          type="file"
+                          accept="image/png,image/webp,image/jpeg"
+                          onChange={handleUploadSpeakerPhoto}
+                          disabled={uploadingSpeaker || loading}
+                          className="sr-only"
+                        />
+                        {uploadingSpeaker ? 'Mengunggah...' : 'Ganti Foto (PNG Transparan)'}
+                      </label>
+                      {posterMeta.foto_narasumber && (
+                        <button
+                          type="button"
+                          onClick={() => setPosterMeta({ ...posterMeta, foto_narasumber: '' })}
+                          className="rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-[0.98] px-2.5 py-1 text-[11px] font-medium text-zinc-600 dark:text-zinc-300 transition-all"
+                        >
+                          Pakai Foto Bawaan
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
                 <label className="block space-y-1 text-xs">
                   <span className="font-medium text-zinc-700 dark:text-zinc-300">Judul Acara (Besar)</span>
                   <input
@@ -974,24 +1055,6 @@ export default function HomePage() {
                     type="text"
                     value={posterMeta.subjudul}
                     onChange={(e) => setPosterMeta({ ...posterMeta, subjudul: e.target.value })}
-                    className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs"
-                  />
-                </label>
-                <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Narasumber 1 (Nama | Jabatan)</span>
-                  <input
-                    type="text"
-                    value={posterMeta.narasumber_1}
-                    onChange={(e) => setPosterMeta({ ...posterMeta, narasumber_1: e.target.value })}
-                    className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs"
-                  />
-                </label>
-                <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Narasumber 2 (Nama | Jabatan)</span>
-                  <input
-                    type="text"
-                    value={posterMeta.narasumber_2}
-                    onChange={(e) => setPosterMeta({ ...posterMeta, narasumber_2: e.target.value })}
                     className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs"
                   />
                 </label>

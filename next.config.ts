@@ -1,7 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  outputFileTracingIncludes: {
+    '/api/generate-image': ['./public/speaker-default.png', './public/fonts/*.ttf'],
+    '/api/cron/daily-post': ['./public/speaker-default.png', './public/fonts/*.ttf'],
+  },
   experimental: {
     agentFeedback: true,
   },

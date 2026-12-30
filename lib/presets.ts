@@ -4,7 +4,8 @@ export interface PosterMeta {
   judul_acara: string;
   subjudul: string;
   narasumber_1: string;
-  narasumber_2: string;
+  narasumber_2?: string;
+  foto_narasumber?: string;
   tanggal: string;
   jam: string;
   lokasi: string;
@@ -14,11 +15,13 @@ export interface PosterMeta {
   penyelenggara: string;
 }
 
+export const LEGACY_DEFAULT_SPEAKER_1 = 'Nabila Dwi Aprilia | Digital Strategist';
+
 export const DEFAULT_POSTER_META: PosterMeta = {
   judul_acara: 'CREATIVE COURSE',
   subjudul: 'Pelatihan Digital Marketing & Konten Promosi',
-  narasumber_1: 'Nabila Dwi Aprilia | Digital Strategist',
-  narasumber_2: 'Arya Yudistira | Graphic Designer',
+  narasumber_1: 'Aldi Dwi Ryanto | Pemateri Pelatihan',
+  foto_narasumber: '',
   tanggal: '15 Januari 2027',
   jam: '09.00 WIB - Selesai',
   lokasi: 'Auditorium & Live Zoom',

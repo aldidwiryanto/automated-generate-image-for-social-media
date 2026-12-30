@@ -1,7 +1,12 @@
 import { NextResponse } from 'next/server';
 import { buildSmartCaption, generateCaption, generateImage } from '@/lib/gemini';
 import { publishInstagramPost } from '@/lib/meta';
-import { DEFAULT_POSTER_META, type PosterMeta, renderPosterOverlay } from '@/lib/posterTemplate';
+import {
+  DEFAULT_POSTER_META,
+  LEGACY_DEFAULT_SPEAKER_1,
+  type PosterMeta,
+  renderPosterOverlay,
+} from '@/lib/posterTemplate';
 import { STYLE_PRESETS, TOPIC_PRESETS, pickRandom } from '@/lib/presets';
 import { getSupabaseAdmin } from '@/lib/supabase';
 
@@ -106,9 +111,14 @@ export async function GET(request: Request) {
       const geminiKey = String(config.gemini_api_key || '').trim();
 
       const savedMeta: Partial<PosterMeta> = config.poster_meta || {};
+      const resolvedSpeaker =
+        !savedMeta.narasumber_1 || savedMeta.narasumber_1.trim() === LEGACY_DEFAULT_SPEAKER_1
+          ? DEFAULT_POSTER_META.narasumber_1
+          : savedMeta.narasumber_1;
       const posterMeta: PosterMeta = {
         ...DEFAULT_POSTER_META,
         ...savedMeta,
+        narasumber_1: resolvedSpeaker,
         subjudul: topic.replace(/^poster\s+/i, '').trim(),
         lokasi: savedMeta.lokasi || `${city} & Online Zoom`,
       };
@@ -161,7 +171,7 @@ export async function GET(request: Request) {
         post_date: today,
         city,
         caption,
-        image_prompt: `${posterMeta.judul_acara} — ${posterMeta.subjudul}`,
+        image_prompt: `${posterMeta.judul_acara}: ${posterMeta.subjudul}`,
         image_url: imageUrl,
         ig_media_id: mediaId,
         status,

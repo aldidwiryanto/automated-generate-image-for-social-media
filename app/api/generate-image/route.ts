@@ -1,6 +1,11 @@
 import { NextResponse } from 'next/server';
 import { buildSmartCaption, generateCaption, generateImage } from '@/lib/gemini';
-import { DEFAULT_POSTER_META, type PosterMeta, renderPosterOverlay } from '@/lib/posterTemplate';
+import {
+  DEFAULT_POSTER_META,
+  LEGACY_DEFAULT_SPEAKER_1,
+  type PosterMeta,
+  renderPosterOverlay,
+} from '@/lib/posterTemplate';
 import { DAILY_IMAGE_LIMIT } from '@/lib/presets';
 import { getSupabaseAdmin, getUserFromRequest } from '@/lib/supabase';
 
@@ -19,6 +24,9 @@ function buildPosterMeta(
   topic: string
 ): PosterMeta {
   const merged = { ...DEFAULT_POSTER_META, ...(saved || {}), ...(incoming || {}) };
+  if (!merged.narasumber_1 || merged.narasumber_1.trim() === LEGACY_DEFAULT_SPEAKER_1) {
+    merged.narasumber_1 = DEFAULT_POSTER_META.narasumber_1;
+  }
   if (!incoming?.subjudul && !saved?.subjudul && topic) {
     merged.subjudul = topic.replace(/^poster\s+/i, '').trim();
   }
@@ -112,7 +120,7 @@ export async function POST(request: Request) {
       post_date: today,
       city,
       caption,
-      image_prompt: `${posterMeta.judul_acara} — ${posterMeta.subjudul}`,
+      image_prompt: `${posterMeta.judul_acara}: ${posterMeta.subjudul}`,
       image_url: imageUrl,
       status: 'draft',
     });
@@ -133,7 +141,7 @@ export async function POST(request: Request) {
       caption,
       imageUrl,
       imageDataUrl,
-      imagePrompt: `${posterMeta.judul_acara} — ${posterMeta.subjudul}`,
+      imagePrompt: `${posterMeta.judul_acara}: ${posterMeta.subjudul}`,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Gagal generate poster & caption.';
