@@ -936,7 +936,7 @@ export default function HomePage() {
                 className="h-4 w-4 rounded border-zinc-300 dark:border-zinc-700 accent-blue-600"
               />
               <span>
-                Aktifkan Auto-Post Instagram Otomatis (1x sehari jam 09.00 WIB, hemat token)
+                Aktifkan Auto-Post Instagram Otomatis (1x sehari jam 09.00 WIB)
               </span>
             </label>
           </div>
