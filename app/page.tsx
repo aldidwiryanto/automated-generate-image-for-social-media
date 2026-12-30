@@ -43,6 +43,7 @@ export default function HomePage() {
   const [contentTopic, setContentTopic] = useState(TOPIC_PRESETS[0]);
   const [imageStyle, setImageStyle] = useState(STYLE_PRESETS[0]);
   const [autoGenerateEnabled, setAutoGenerateEnabled] = useState(true);
+  const [scheduleHour, setScheduleHour] = useState(9);
   const [metaToken, setMetaToken] = useState('');
   const [igUserId, setIgUserId] = useState('');
   const [geminiKey, setGeminiKey] = useState('');
@@ -160,6 +161,9 @@ export default function HomePage() {
         if (config.meta_access_token) setMetaToken(config.meta_access_token);
         if (config.ig_user_id) setIgUserId(config.ig_user_id);
         if (config.gemini_api_key) setGeminiKey(config.gemini_api_key);
+        if (config.schedule_hour !== undefined && config.schedule_hour !== null) {
+          setScheduleHour(Number(config.schedule_hour));
+        }
         setAutoGenerateEnabled(Boolean(config.auto_post_enabled));
       }
     }
@@ -273,6 +277,7 @@ export default function HomePage() {
           image_style: imageStyle,
           gemini_api_key: geminiKey,
           auto_post_enabled: autoGenerateEnabled,
+          schedule_hour: scheduleHour,
         }),
       });
       const data = await res.json();
@@ -711,7 +716,7 @@ export default function HomePage() {
               Auto-Generate Image Studio
             </h1>
             <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
-              Mesin generate image otomatis (maks. {DAILY_IMAGE_LIMIT} gambar/hari) siap diintegrasikan ke sistem auto-post.
+              Mesin generate image otomatis siap diintegrasikan ke sistem auto-post.
             </p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -928,17 +933,33 @@ export default function HomePage() {
               />
             </label>
 
-            <label className="flex items-center gap-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 px-3.5 py-2.5 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={autoGenerateEnabled}
-                onChange={(e) => setAutoGenerateEnabled(e.target.checked)}
-                className="h-4 w-4 rounded border-zinc-300 dark:border-zinc-700 accent-blue-600"
-              />
-              <span>
-                Aktifkan Auto-Post Instagram Otomatis (1x sehari jam 09.00 WIB)
-              </span>
-            </label>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 px-3.5 py-2.5">
+              <label className="flex items-center gap-2.5 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={autoGenerateEnabled}
+                  onChange={(e) => setAutoGenerateEnabled(e.target.checked)}
+                  className="h-4 w-4 rounded border-zinc-300 dark:border-zinc-700 accent-blue-600"
+                />
+                <span>
+                  Aktifkan Auto-Post Instagram Otomatis (1x sehari)
+                </span>
+              </label>
+              <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400 shrink-0">
+                <span>Jam (WIB):</span>
+                <select
+                  value={scheduleHour}
+                  onChange={(e) => setScheduleHour(Number(e.target.value))}
+                  className="rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1 text-xs font-medium text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                >
+                  {Array.from({ length: 24 }, (_, h) => (
+                    <option key={h} value={h}>
+                      {String(h).padStart(2, '0')}:00 WIB
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
           </div>
 
           <div className="flex flex-wrap gap-2.5 pt-1">

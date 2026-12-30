@@ -15,14 +15,27 @@ function getTodayDateWIB(): string {
   }).format(new Date());
 }
 
+function getCurrentHourWIB(): number {
+  const hourStr = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    hour12: false,
+  }).format(new Date());
+  return Number(hourStr) % 24;
+}
+
 export async function GET(request: Request) {
   const authHeader = request.headers.get('authorization');
   if (process.env.CRON_SECRET && authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
+  const url = new URL(request.url);
+  const force = url.searchParams.get('force') === '1';
+
   const supabase = getSupabaseAdmin();
   const today = getTodayDateWIB();
+  const currentHourWIB = getCurrentHourWIB();
 
   const { data: configs, error } = await supabase
     .from('user_configs')
@@ -34,6 +47,17 @@ export async function GET(request: Request) {
   const results = [];
   for (const config of configs || []) {
     try {
+      const targetHour = Number(config.schedule_hour ?? 9);
+      if (!force && currentHourWIB !== targetHour) {
+        results.push({
+          user_id: config.user_id,
+          ok: true,
+          skipped: true,
+          reason: `Belum jam jadwal (sekarang ${String(currentHourWIB).padStart(2, '0')}:00 WIB, jadwal ${String(targetHour).padStart(2, '0')}:00 WIB).`,
+        });
+        continue;
+      }
+
       const { count } = await supabase
         .from('post_logs')
         .select('id', { count: 'exact', head: true })
@@ -41,7 +65,7 @@ export async function GET(request: Request) {
         .eq('post_date', today)
         .eq('status', 'published');
 
-      if ((count ?? 0) >= DAILY_AUTO_POST_LIMIT) {
+      if (!force && (count ?? 0) >= DAILY_AUTO_POST_LIMIT) {
         results.push({
           user_id: config.user_id,
           ok: true,
@@ -137,5 +161,10 @@ export async function GET(request: Request) {
     }
   }
 
-  return NextResponse.json({ limitPerDay: DAILY_AUTO_POST_LIMIT, processed: results.length, results });
+  return NextResponse.json({
+    currentHourWIB,
+    limitPerDay: DAILY_AUTO_POST_LIMIT,
+    processed: results.length,
+    results,
+  });
 }

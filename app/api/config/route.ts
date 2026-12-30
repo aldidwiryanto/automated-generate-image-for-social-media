@@ -59,6 +59,10 @@ export async function POST(request: Request) {
       body.auto_post_enabled !== undefined
         ? Boolean(body.auto_post_enabled)
         : Boolean(existing?.auto_post_enabled ?? true),
+    schedule_hour:
+      body.schedule_hour !== undefined
+        ? Math.min(23, Math.max(0, Number(body.schedule_hour) || 9))
+        : (existing?.schedule_hour ?? 9),
     updated_at: new Date().toISOString(),
   };
 
