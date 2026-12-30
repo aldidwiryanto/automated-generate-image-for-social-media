@@ -464,6 +464,14 @@ export default function HomePage() {
     }
   }
 
+  async function refreshLogs(tokenOverride?: string | null) {
+    const logsRes = await fetch('/api/logs', { headers: authHeaders(tokenOverride) });
+    if (logsRes.ok) {
+      const { logs } = await logsRes.json();
+      setImages((logs || []).filter((l: ImageLog) => Boolean(l.image_url)));
+    }
+  }
+
   async function handleGenerateImage() {
     setLoading(true);
     notify('Sedang generate gambar baru (gratis via Pollinations.ai)...', 'info');
@@ -494,7 +502,7 @@ export default function HomePage() {
       });
       if (data.caption) setIgCaption(data.caption);
       notify('Poster & caption berhasil dibuat!', 'ok');
-      await loadData();
+      await refreshLogs();
     } finally {
       setLoading(false);
     }
@@ -596,7 +604,7 @@ export default function HomePage() {
       }
       notify('Berhasil diposting ke Instagram!', 'ok');
       setIgCaption((prev) => pickDifferent(CAPTION_PRESETS, prev));
-      await loadData();
+      await refreshLogs();
     } finally {
       setLoading(false);
     }
@@ -617,7 +625,7 @@ export default function HomePage() {
         return;
       }
       notify('Gambar berhasil dihapus.', 'ok');
-      await loadData();
+      await refreshLogs();
     } finally {
       setLoading(false);
     }
@@ -1064,10 +1072,6 @@ export default function HomePage() {
                   onClick={() => {
                     const nextTopic = pickDifferent(TOPIC_PRESETS, contentTopic);
                     setContentTopic(nextTopic);
-                    setPosterMeta((prev) => ({
-                      ...prev,
-                      subjudul: nextTopic.replace(/^poster\s+/i, '').trim(),
-                    }));
                   }}
                   className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
                 >
