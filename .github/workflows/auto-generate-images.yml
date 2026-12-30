@@ -1,16 +1,16 @@
-name: Auto-Generate Images (5x Daily)
+name: Auto-Post Instagram (1x Daily)
 
 on:
   schedule:
-    # 08:00, 11:00, 14:00, 17:00, 20:00 WIB (UTC+7)
-    - cron: '0 1,4,7,10,13 * * *'
+    # 09:00 WIB (UTC+7)
+    - cron: '0 2 * * *'
   workflow_dispatch:
 
 jobs:
-  trigger-generate:
+  trigger-daily-post:
     runs-on: ubuntu-latest
     steps:
-      - name: Call Vercel cron endpoint
+      - name: Call Vercel daily auto-post endpoint
         run: |
           if [ -n "${{ secrets.CRON_SECRET }}" ]; then
             curl -fsSL -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \

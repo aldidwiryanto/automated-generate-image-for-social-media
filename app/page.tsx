@@ -936,7 +936,7 @@ export default function HomePage() {
                 className="h-4 w-4 rounded border-zinc-300 dark:border-zinc-700 accent-blue-600"
               />
               <span>
-                Aktifkan Auto-Generate Terjadwal (maks. {DAILY_IMAGE_LIMIT} gambar/hari: 08.00, 11.00, 14.00, 17.00, 20.00 WIB)
+                Aktifkan Auto-Post Instagram Otomatis (1x sehari jam 09.00 WIB, hemat token)
               </span>
             </label>
           </div>
