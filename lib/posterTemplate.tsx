@@ -230,6 +230,13 @@ export async function renderPosterOverlay({
   const speaker = parseSpeaker(meta.narasumber_1);
   const benefits = parseList(meta.benefit, 4);
   const requirements = parseList(meta.syarat, 3);
+  const badgeText = (
+    meta.label_atas !== undefined
+      ? meta.label_atas
+      : DEFAULT_POSTER_META.label_atas || 'PROGRAM PELATIHAN & WORKSHOP'
+  )
+    .trim()
+    .toUpperCase();
   const titleText = (meta.judul_acara || DEFAULT_POSTER_META.judul_acara).toUpperCase();
   const subtitleText = meta.subjudul || DEFAULT_POSTER_META.subjudul;
 
@@ -293,38 +300,40 @@ export async function renderPosterOverlay({
             width: '100%',
           }}
         >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              backgroundColor: 'rgba(255, 255, 255, 0.84)',
-              border: '1.5px solid rgba(16, 55, 117, 0.2)',
-              borderRadius: '999px',
-              padding: '6px 20px',
-              marginBottom: '14px',
-            }}
-          >
+          {badgeText && (
             <div
               style={{
-                width: '9px',
-                height: '9px',
-                borderRadius: '999px',
-                backgroundColor: '#eab308',
                 display: 'flex',
-              }}
-            />
-            <span
-              style={{
-                fontSize: '14px',
-                fontWeight: 800,
-                letterSpacing: '0.1em',
-                color: '#103775',
+                alignItems: 'center',
+                gap: '10px',
+                backgroundColor: 'rgba(255, 255, 255, 0.84)',
+                border: '1.5px solid rgba(16, 55, 117, 0.2)',
+                borderRadius: '999px',
+                padding: '6px 20px',
+                marginBottom: '14px',
               }}
             >
-              PROGRAM PELATIHAN &amp; WORKSHOP
-            </span>
-          </div>
+              <div
+                style={{
+                  width: '9px',
+                  height: '9px',
+                  borderRadius: '999px',
+                  backgroundColor: '#eab308',
+                  display: 'flex',
+                }}
+              />
+              <span
+                style={{
+                  fontSize: '14px',
+                  fontWeight: 800,
+                  letterSpacing: '0.1em',
+                  color: '#103775',
+                }}
+              >
+                {badgeText}
+              </span>
+            </div>
+          )}
 
           <div
             style={{

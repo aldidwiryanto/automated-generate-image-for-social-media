@@ -1,6 +1,7 @@
 export const DAILY_IMAGE_LIMIT = 10;
 
 export interface PosterMeta {
+  label_atas?: string;
   judul_acara: string;
   subjudul: string;
   narasumber_1: string;
@@ -18,6 +19,7 @@ export interface PosterMeta {
 export const LEGACY_DEFAULT_SPEAKER_1 = 'Nabila Dwi Aprilia | Digital Strategist';
 
 export const DEFAULT_POSTER_META: PosterMeta = {
+  label_atas: 'PROGRAM PELATIHAN & WORKSHOP',
   judul_acara: 'CREATIVE COURSE',
   subjudul: 'Pelatihan Digital Marketing & Konten Promosi',
   narasumber_1: 'Aldi Dwi Ryanto | Pemateri Pelatihan',
