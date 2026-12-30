@@ -389,7 +389,7 @@ export async function renderPosterOverlay({
     .resize(1080, 1350, { fit: 'cover', position: 'center' });
 
   if (isPhotoBackdrop) {
-    basePipeline = basePipeline.blur(8).modulate({ saturation: 0.96, brightness: 1.02 });
+    basePipeline = basePipeline.blur(6.5).modulate({ saturation: 0.98, brightness: 1.02 });
   }
 
   const compositedStage = await basePipeline

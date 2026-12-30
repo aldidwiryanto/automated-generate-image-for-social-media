@@ -214,10 +214,10 @@ export async function refineSpeakerCutout(rawBuffer: Buffer): Promise<Buffer> {
 }
 
 /**
- * Erases the subject silhouette from the original photo using the full-frame
- * AI cutout alpha mask, filling the region by smoothly interpolating nearby
- * unmasked background pixels horizontally. Eliminates the "ghost person" halo
- * behind the enlarged foreground cutout in Foto Asli (Bokeh) mode.
+ * Multi-scale Push-Pull (Gaussian Pyramid) inpainting that erases the subject
+ * silhouette from the original photo using the full-frame AI cutout alpha mask
+ * and reconstructs natural seamless background scenery from all directions
+ * (top, bottom, left, right, diagonals) without horizontal streaking or ghost halos.
  */
 export async function removeSubjectFromBackdrop(
   originalBuffer: Buffer,
@@ -234,11 +234,11 @@ export async function removeSubjectFromBackdrop(
   const { width, height } = baseOrig.info;
   const origData = baseOrig.data;
 
-  // If the cutout has no transparency (e.g. user cancelled AI crop), return normalized original as-is
+  // If cutout has no transparency (e.g. user cancelled AI crop), return normalized original as-is
   if (!cutoutMeta.hasAlpha) {
     return sharp(origData, { raw: { width, height, channels: 4 } })
       .removeAlpha()
-      .jpeg({ quality: 90, mozjpeg: true })
+      .jpeg({ quality: 92, mozjpeg: true })
       .toBuffer();
   }
 
@@ -253,102 +253,226 @@ export async function removeSubjectFromBackdrop(
   const rawMask = new Uint8Array(total);
   let maskedCount = 0;
   for (let i = 0; i < total; i++) {
-    if (maskBuf[i * 4 + 3] >= 20) {
+    if (maskBuf[i * 4 + 3] >= 16) {
       rawMask[i] = 1;
       maskedCount++;
     }
   }
 
-  // No real mask or entire image is foreground -> skip inpainting
   if (maskedCount === 0 || maskedCount > total * 0.92) {
     return sharp(origData, { raw: { width, height, channels: 4 } })
       .removeAlpha()
-      .jpeg({ quality: 90, mozjpeg: true })
+      .jpeg({ quality: 92, mozjpeg: true })
       .toBuffer();
   }
 
-  // Dilate mask horizontally & vertically (fast separable passes) to wipe hair/clothing edge halos
+  // Generous separable dilation (~2.6% width / ~2.0% height) so zero hair or clothing edge pixels leak into the fill
   const dilateH = new Uint8Array(total);
-  const padX = Math.max(10, Math.round(width * 0.018));
+  const padX = Math.max(14, Math.round(width * 0.026));
   for (let y = 0; y < height; y++) {
-    const rowOffset = y * width;
+    const row = y * width;
     let last = -99999;
     for (let x = 0; x < width; x++) {
-      if (rawMask[rowOffset + x]) last = x;
-      if (x - last <= padX) dilateH[rowOffset + x] = 1;
+      if (rawMask[row + x]) last = x;
+      if (x - last <= padX) dilateH[row + x] = 1;
     }
     last = 99999;
     for (let x = width - 1; x >= 0; x--) {
-      if (rawMask[rowOffset + x]) last = x;
-      if (last - x <= padX) dilateH[rowOffset + x] = 1;
+      if (rawMask[row + x]) last = x;
+      if (last - x <= padX) dilateH[row + x] = 1;
     }
   }
 
-  const mask = new Uint8Array(total);
-  const padY = Math.max(8, Math.round(height * 0.012));
+  const holeMask = new Uint8Array(total);
+  const padY = Math.max(12, Math.round(height * 0.02));
   for (let x = 0; x < width; x++) {
     let last = -99999;
     for (let y = 0; y < height; y++) {
       if (dilateH[y * width + x]) last = y;
-      if (y - last <= padY) mask[y * width + x] = 1;
+      if (y - last <= padY) holeMask[y * width + x] = 1;
     }
     last = 99999;
     for (let y = height - 1; y >= 0; y--) {
       if (dilateH[y * width + x]) last = y;
-      if (last - y <= padY) mask[y * width + x] = 1;
+      if (last - y <= padY) holeMask[y * width + x] = 1;
     }
   }
 
-  // Fill every masked row segment by blending nearest left & right background colors
-  const filled = Buffer.from(origData);
-  const leftBgX = new Int32Array(width);
-  const rightBgX = new Int32Array(width);
+  // Build float RGBA pyramid (R, G, B, W) where W = 1 for clean background, W = 0 inside dilated subject hole
+  interface PyramidLevel {
+    w: number;
+    h: number;
+    r: Float32Array;
+    g: Float32Array;
+    b: Float32Array;
+    a: Float32Array;
+  }
 
-  for (let y = 0; y < height; y++) {
-    const rowOffset = y * width;
-    let lastLeft = -1;
-    for (let x = 0; x < width; x++) {
-      if (!mask[rowOffset + x]) lastLeft = x;
-      leftBgX[x] = lastLeft;
+  const lvl0: PyramidLevel = {
+    w: width,
+    h: height,
+    r: new Float32Array(total),
+    g: new Float32Array(total),
+    b: new Float32Array(total),
+    a: new Float32Array(total),
+  };
+
+  for (let i = 0; i < total; i++) {
+    if (!holeMask[i]) {
+      lvl0.r[i] = origData[i * 4];
+      lvl0.g[i] = origData[i * 4 + 1];
+      lvl0.b[i] = origData[i * 4 + 2];
+      lvl0.a[i] = 1;
     }
-    let lastRight = -1;
-    for (let x = width - 1; x >= 0; x--) {
-      if (!mask[rowOffset + x]) lastRight = x;
-      rightBgX[x] = lastRight;
-    }
+  }
 
-    for (let x = 0; x < width; x++) {
-      if (!mask[rowOffset + x]) continue;
-      const lx = leftBgX[x];
-      const rx = rightBgX[x];
-      const dst = (rowOffset + x) * 4;
+  // Push phase: downsample repeatedly using 3x3 Gaussian-like weighted average of valid pixels only
+  const levels: PyramidLevel[] = [lvl0];
+  while (levels[levels.length - 1].w > 6 && levels[levels.length - 1].h > 6) {
+    const prev = levels[levels.length - 1];
+    const nw = Math.max(1, Math.ceil(prev.w / 2));
+    const nh = Math.max(1, Math.ceil(prev.h / 2));
+    const nTotal = nw * nh;
+    const next: PyramidLevel = {
+      w: nw,
+      h: nh,
+      r: new Float32Array(nTotal),
+      g: new Float32Array(nTotal),
+      b: new Float32Array(nTotal),
+      a: new Float32Array(nTotal),
+    };
 
-      if (lx !== -1 && rx !== -1) {
-        const lIdx = (rowOffset + lx) * 4;
-        const rIdx = (rowOffset + rx) * 4;
-        const t = (x - lx) / (rx - lx);
-        filled[dst] = Math.round(origData[lIdx] * (1 - t) + origData[rIdx] * t);
-        filled[dst + 1] = Math.round(origData[lIdx + 1] * (1 - t) + origData[rIdx + 1] * t);
-        filled[dst + 2] = Math.round(origData[lIdx + 2] * (1 - t) + origData[rIdx + 2] * t);
-      } else if (lx !== -1) {
-        const lIdx = (rowOffset + lx) * 4;
-        filled[dst] = origData[lIdx];
-        filled[dst + 1] = origData[lIdx + 1];
-        filled[dst + 2] = origData[lIdx + 2];
-      } else if (rx !== -1) {
-        const rIdx = (rowOffset + rx) * 4;
-        filled[dst] = origData[rIdx];
-        filled[dst + 1] = origData[rIdx + 1];
-        filled[dst + 2] = origData[rIdx + 2];
+    for (let y = 0; y < nh; y++) {
+      const py0 = y * 2;
+      for (let x = 0; x < nw; x++) {
+        const px0 = x * 2;
+        let sumR = 0;
+        let sumG = 0;
+        let sumB = 0;
+        let sumW = 0;
+        let countW = 0;
+
+        for (let dy = -1; dy <= 2; dy++) {
+          const py = py0 + dy;
+          if (py < 0 || py >= prev.h) continue;
+          const wy = dy === 0 || dy === 1 ? 3 : 1;
+          const pRow = py * prev.w;
+          for (let dx = -2; dx <= 3; dx++) {
+            const px = px0 + dx;
+            if (px < 0 || px >= prev.w) continue;
+            const wx = dx === 0 || dx === 1 ? 3 : dx === -1 || dx === 2 ? 2 : 1;
+            const k = wx * wy;
+            const pIdx = pRow + px;
+            const pa = prev.a[pIdx];
+            countW += k;
+            if (pa > 0) {
+              const weight = k * pa;
+              sumR += prev.r[pIdx] * weight;
+              sumG += prev.g[pIdx] * weight;
+              sumB += prev.b[pIdx] * weight;
+              sumW += weight;
+            }
+          }
+        }
+
+        const nIdx = y * nw + x;
+        if (sumW > 1e-5) {
+          next.r[nIdx] = sumR / sumW;
+          next.g[nIdx] = sumG / sumW;
+          next.b[nIdx] = sumB / sumW;
+          next.a[nIdx] = Math.min(1, sumW / Math.max(1, countW * 0.5));
+        }
       }
-      filled[dst + 3] = 255;
+    }
+    levels.push(next);
+  }
+
+  // Pull phase: bilinearly upsample coarse fill back into finer levels' holes
+  for (let l = levels.length - 2; l >= 0; l--) {
+    const cur = levels[l];
+    const coarse = levels[l + 1];
+
+    for (let y = 0; y < cur.h; y++) {
+      const cyF = (y + 0.5) * (coarse.h / cur.h) - 0.5;
+      const cy0 = Math.max(0, Math.min(coarse.h - 1, Math.floor(cyF)));
+      const cy1 = Math.max(0, Math.min(coarse.h - 1, cy0 + 1));
+      const ty = Math.max(0, Math.min(1, cyF - cy0));
+
+      for (let x = 0; x < cur.w; x++) {
+        const idx = y * cur.w + x;
+        const ca = cur.a[idx];
+        if (ca >= 0.999) continue;
+
+        const cxF = (x + 0.5) * (coarse.w / cur.w) - 0.5;
+        const cx0 = Math.max(0, Math.min(coarse.w - 1, Math.floor(cxF)));
+        const cx1 = Math.max(0, Math.min(coarse.w - 1, cx0 + 1));
+        const tx = Math.max(0, Math.min(1, cxF - cx0));
+
+        const i00 = cy0 * coarse.w + cx0;
+        const i10 = cy0 * coarse.w + cx1;
+        const i01 = cy1 * coarse.w + cx0;
+        const i11 = cy1 * coarse.w + cx1;
+
+        const w00 = (1 - tx) * (1 - ty) * coarse.a[i00];
+        const w10 = tx * (1 - ty) * coarse.a[i10];
+        const w01 = (1 - tx) * ty * coarse.a[i01];
+        const w11 = tx * ty * coarse.a[i11];
+        const wSum = w00 + w10 + w01 + w11;
+
+        if (wSum > 1e-5) {
+          const upR = (coarse.r[i00] * w00 + coarse.r[i10] * w10 + coarse.r[i01] * w01 + coarse.r[i11] * w11) / wSum;
+          const upG = (coarse.g[i00] * w00 + coarse.g[i10] * w10 + coarse.g[i01] * w01 + coarse.g[i11] * w11) / wSum;
+          const upB = (coarse.b[i00] * w00 + coarse.b[i10] * w10 + coarse.b[i01] * w01 + coarse.b[i11] * w11) / wSum;
+
+          cur.r[idx] = cur.r[idx] * ca + upR * (1 - ca);
+          cur.g[idx] = cur.g[idx] * ca + upG * (1 - ca);
+          cur.b[idx] = cur.b[idx] * ca + upB * (1 - ca);
+          cur.a[idx] = 1;
+        }
+      }
     }
   }
 
-  // Soft pass smooths vertical row seams before final poster bokeh
-  return sharp(filled, { raw: { width, height, channels: 4 } })
-    .removeAlpha()
-    .blur(10)
-    .jpeg({ quality: 90, mozjpeg: true })
+  // Write reconstructed full-res RGB and apply gentle blur ONLY inside a feathered hole mask
+  // so outer unmasked scenery remains crisp and intact for the single bokeh pass in posterTemplate
+  const filledRgb = Buffer.alloc(total * 3);
+  for (let i = 0; i < total; i++) {
+    filledRgb[i * 3] = Math.max(0, Math.min(255, Math.round(lvl0.r[i])));
+    filledRgb[i * 3 + 1] = Math.max(0, Math.min(255, Math.round(lvl0.g[i])));
+    filledRgb[i * 3 + 2] = Math.max(0, Math.min(255, Math.round(lvl0.b[i])));
+  }
+
+  const maskGray = Buffer.alloc(total);
+  for (let i = 0; i < total; i++) maskGray[i] = holeMask[i] ? 255 : 0;
+
+  const [smoothFillRgb, featheredMask] = await Promise.all([
+    sharp(filledRgb, { raw: { width, height, channels: 3 } })
+      .blur(10)
+      .raw()
+      .toBuffer(),
+    sharp(maskGray, { raw: { width, height, channels: 1 } })
+      .toColourspace('b-w')
+      .blur(12)
+      .raw()
+      .toBuffer(),
+  ]);
+
+  const finalRgb = Buffer.alloc(total * 3);
+  for (let i = 0; i < total; i++) {
+    // Guarantee 100% filled scenery inside the subject mask; feather softly outward into clean background
+    const m = holeMask[i] ? 1 : Math.min(1, (featheredMask[i] / 255) * 1.5);
+    const rOrig = origData[i * 4];
+    const gOrig = origData[i * 4 + 1];
+    const bOrig = origData[i * 4 + 2];
+    const rFill = smoothFillRgb[i * 3];
+    const gFill = smoothFillRgb[i * 3 + 1];
+    const bFill = smoothFillRgb[i * 3 + 2];
+    finalRgb[i * 3] = Math.round(rOrig * (1 - m) + rFill * m);
+    finalRgb[i * 3 + 1] = Math.round(gOrig * (1 - m) + gFill * m);
+    finalRgb[i * 3 + 2] = Math.round(bOrig * (1 - m) + bFill * m);
+  }
+
+  return sharp(finalRgb, { raw: { width, height, channels: 3 } })
+    .jpeg({ quality: 92, mozjpeg: true })
     .toBuffer();
 }
