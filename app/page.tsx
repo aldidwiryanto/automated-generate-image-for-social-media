@@ -1027,14 +1027,20 @@ export default function HomePage() {
                 Detail Poster &amp; Narasumber (Foto, Judul, Jadwal, Benefit, Kontak)
               </summary>
               <div className="grid gap-3 sm:grid-cols-2 mt-4">
-                <div className="sm:col-span-2 flex flex-col sm:flex-row sm:items-center gap-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/80 p-3">
-                  <div className="h-20 w-16 rounded-lg border border-sky-200/80 dark:border-zinc-700 bg-gradient-to-b from-sky-50 to-blue-100/70 dark:from-zinc-800 dark:to-zinc-900 overflow-hidden flex items-end justify-center shrink-0 pt-1">
+                <div className="sm:col-span-2 flex flex-col sm:flex-row sm:items-center gap-4 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/80 p-4">
+                  <a
+                    href={posterMeta.foto_narasumber || '/speaker-default.png'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Klik untuk melihat foto ukuran penuh"
+                    className="mx-auto sm:mx-0 w-44 sm:w-52 aspect-[4/5] rounded-xl border border-sky-200/80 dark:border-zinc-700 bg-gradient-to-b from-sky-50 to-blue-100/70 dark:from-zinc-800 dark:to-zinc-900 overflow-hidden flex items-end justify-center shrink-0 pt-2 hover:border-blue-400 dark:hover:border-blue-500 transition-colors cursor-zoom-in"
+                  >
                     <img
                       src={posterMeta.foto_narasumber || '/speaker-default.png'}
                       alt="Foto narasumber"
                       className="max-h-full max-w-full object-contain"
                     />
-                  </div>
+                  </a>
                   <div className="flex-1 space-y-2">
                     <label className="block space-y-1 text-xs">
                       <span className="font-medium text-zinc-700 dark:text-zinc-300">
