@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import sharp from 'sharp';
+import { refineSpeakerCutout } from '@/lib/cutoutRefine';
 import { getSupabaseAdmin, getUserFromRequest } from '@/lib/supabase';
 
 export async function POST(request: Request) {
@@ -15,22 +15,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'File foto narasumber tidak ditemukan.' }, { status: 400 });
     }
 
-    if (file.size > 6 * 1024 * 1024) {
-      return NextResponse.json({ error: 'Ukuran foto maksimal 6 MB.' }, { status: 400 });
+    if (file.size > 12 * 1024 * 1024) {
+      return NextResponse.json({ error: 'Ukuran foto maksimal 12 MB.' }, { status: 400 });
     }
 
     const rawBuffer = Buffer.from(await file.arrayBuffer());
-    const meta = await sharp(rawBuffer).metadata();
-
-    let pipeline = sharp(rawBuffer).rotate().ensureAlpha();
-    if (meta.hasAlpha) {
-      pipeline = sharp(await pipeline.trim({ threshold: 4 }).png().toBuffer()).ensureAlpha();
-    }
-
-    const processedPng = await pipeline
-      .resize({ width: 800, height: 1200, fit: 'inside', withoutEnlargement: true })
-      .png({ compressionLevel: 9 })
-      .toBuffer();
+    const processedPng = await refineSpeakerCutout(rawBuffer);
 
     const supabase = getSupabaseAdmin();
     const filePath = `${user.id}/speaker-${Date.now()}.png`;

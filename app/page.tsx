@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { removePhotoBackgroundClient } from '@/lib/clientBackgroundRemoval';
 import {
   DAILY_IMAGE_LIMIT,
   DEFAULT_POSTER_META,
@@ -63,6 +64,8 @@ export default function HomePage() {
   const [statusKind, setStatusKind] = useState<'ok' | 'info' | 'err'>('info');
   const [loading, setLoading] = useState(false);
   const [uploadingSpeaker, setUploadingSpeaker] = useState(false);
+  const [autoRemoveBg, setAutoRemoveBg] = useState(true);
+  const [speakerUploadNote, setSpeakerUploadNote] = useState('');
   const [images, setImages] = useState<ImageLog[]>([]);
   const [isDark, setIsDark] = useState(false);
   const [todayWIB, setTodayWIB] = useState('');
@@ -287,10 +290,30 @@ export default function HomePage() {
     if (!file) return;
 
     setUploadingSpeaker(true);
-    notify('Mengunggah & merapikan foto narasumber...', 'info');
+    setSpeakerUploadNote('Memproses foto...');
+    notify(
+      autoRemoveBg
+        ? 'AI sedang memotong background foto (pemakaian pertama mengunduh model sebentar)...'
+        : 'Mengunggah & merapikan foto narasumber...',
+      'info'
+    );
     try {
+      let uploadBlob: Blob = file;
+      let fileName = file.name;
+      let aiUsed = false;
+
+      if (autoRemoveBg) {
+        const { blob, skippedAi } = await removePhotoBackgroundClient(file, (label) => {
+          setSpeakerUploadNote(label);
+        });
+        uploadBlob = blob;
+        fileName = `${file.name.replace(/\.[^.]+$/, '')}-cutout.png`;
+        aiUsed = !skippedAi;
+      }
+
+      setSpeakerUploadNote('Merapikan tepi foto & mengunggah...');
       const formData = new FormData();
-      formData.append('file', file);
+      formData.append('file', uploadBlob, fileName);
       const headers: Record<string, string> = {};
       if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
 
@@ -305,9 +328,18 @@ export default function HomePage() {
         return;
       }
       setPosterMeta((prev) => ({ ...prev, foto_narasumber: data.url }));
-      notify('Foto narasumber diperbarui. Klik Simpan Pengaturan untuk mengunci ke jadwal harian.', 'ok');
+      notify(
+        aiUsed
+          ? 'Background berhasil dipotong rapi oleh AI dan tepi foto dibersihkan. Klik Simpan Pengaturan untuk mengunci ke jadwal harian.'
+          : 'Foto narasumber diperbarui dan tepi transparansi dibersihkan. Klik Simpan Pengaturan untuk mengunci ke jadwal harian.',
+        'ok'
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Gagal memproses foto narasumber.';
+      notify(`Gagal memotong/mengunggah foto: ${message}`, 'err');
     } finally {
       setUploadingSpeaker(false);
+      setSpeakerUploadNote('');
     }
   }
 
@@ -1016,7 +1048,7 @@ export default function HomePage() {
                         className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-xs"
                       />
                     </label>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2.5">
                       <label className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-[0.98] px-2.5 py-1 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 cursor-pointer transition-all">
                         <input
                           type="file"
@@ -1025,7 +1057,7 @@ export default function HomePage() {
                           disabled={uploadingSpeaker || loading}
                           className="sr-only"
                         />
-                        {uploadingSpeaker ? 'Mengunggah...' : 'Ganti Foto (PNG Transparan)'}
+                        {uploadingSpeaker ? 'Memproses AI...' : 'Upload / Ganti Foto'}
                       </label>
                       {posterMeta.foto_narasumber && (
                         <button
@@ -1036,7 +1068,22 @@ export default function HomePage() {
                           Pakai Foto Bawaan
                         </button>
                       )}
+                      <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-600 dark:text-zinc-400 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={autoRemoveBg}
+                          onChange={(e) => setAutoRemoveBg(e.target.checked)}
+                          disabled={uploadingSpeaker}
+                          className="h-3.5 w-3.5 rounded border-zinc-300 dark:border-zinc-700 accent-blue-600"
+                        />
+                        <span>Hapus background otomatis (AI)</span>
+                      </label>
                     </div>
+                    {uploadingSpeaker && speakerUploadNote && (
+                      <p className="text-[11px] font-medium text-blue-600 dark:text-blue-400">
+                        {speakerUploadNote}
+                      </p>
+                    )}
                   </div>
                 </div>
 
