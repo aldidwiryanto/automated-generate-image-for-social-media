@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { removePhotoBackgroundClient } from '@/lib/clientBackgroundRemoval';
 import {
   DAILY_IMAGE_LIMIT,
@@ -66,6 +66,9 @@ export default function HomePage() {
   const [uploadingSpeaker, setUploadingSpeaker] = useState(false);
   const [autoRemoveBg, setAutoRemoveBg] = useState(true);
   const [speakerUploadNote, setSpeakerUploadNote] = useState('');
+  const [autoSaveState, setAutoSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const configLoadedRef = useRef(false);
+  const lastSavedSnapshotRef = useRef('');
   const [images, setImages] = useState<ImageLog[]>([]);
   const [isDark, setIsDark] = useState(false);
   const [todayWIB, setTodayWIB] = useState('');
@@ -169,23 +172,41 @@ export default function HomePage() {
     if (cfgRes.ok) {
       const { config } = await cfgRes.json();
       if (config) {
+        const nextTopic = config.content_topic || TOPIC_PRESETS[0];
+        const nextStyle = config.image_style || STYLE_PRESETS[0];
+        const nextGemini = config.gemini_api_key || '';
+        const nextAuto = Boolean(config.auto_post_enabled);
+        const nextHour =
+          config.schedule_hour !== undefined && config.schedule_hour !== null
+            ? Number(config.schedule_hour)
+            : 9;
+        let nextMeta: PosterMeta = DEFAULT_POSTER_META;
+        if (config.poster_meta && typeof config.poster_meta === 'object') {
+          nextMeta = { ...DEFAULT_POSTER_META, ...config.poster_meta };
+          if (!nextMeta.narasumber_1 || nextMeta.narasumber_1.trim() === LEGACY_DEFAULT_SPEAKER_1) {
+            nextMeta.narasumber_1 = DEFAULT_POSTER_META.narasumber_1;
+          }
+        }
+
         if (config.content_topic) setContentTopic(config.content_topic);
         if (config.image_style) setImageStyle(config.image_style);
         if (config.meta_access_token) setMetaToken(config.meta_access_token);
         if (config.ig_user_id) setIgUserId(config.ig_user_id);
         if (config.gemini_api_key) setGeminiKey(config.gemini_api_key);
-        if (config.schedule_hour !== undefined && config.schedule_hour !== null) {
-          setScheduleHour(Number(config.schedule_hour));
-        }
-        if (config.poster_meta && typeof config.poster_meta === 'object') {
-          const nextMeta: PosterMeta = { ...DEFAULT_POSTER_META, ...config.poster_meta };
-          if (!nextMeta.narasumber_1 || nextMeta.narasumber_1.trim() === LEGACY_DEFAULT_SPEAKER_1) {
-            nextMeta.narasumber_1 = DEFAULT_POSTER_META.narasumber_1;
-          }
-          setPosterMeta(nextMeta);
-        }
-        setAutoGenerateEnabled(Boolean(config.auto_post_enabled));
+        setScheduleHour(nextHour);
+        setPosterMeta(nextMeta);
+        setAutoGenerateEnabled(nextAuto);
+
+        lastSavedSnapshotRef.current = JSON.stringify({
+          content_topic: nextTopic,
+          image_style: nextStyle,
+          gemini_api_key: nextGemini,
+          auto_post_enabled: nextAuto,
+          schedule_hour: nextHour,
+          poster_meta: nextMeta,
+        });
       }
+      configLoadedRef.current = true;
     }
 
     if (logsRes.ok) {
@@ -274,9 +295,49 @@ export default function HomePage() {
     }
   }
 
+  useEffect(() => {
+    if (!accessToken || !configLoadedRef.current) return;
+
+    const payload = {
+      content_topic: contentTopic,
+      image_style: imageStyle,
+      gemini_api_key: geminiKey,
+      auto_post_enabled: autoGenerateEnabled,
+      schedule_hour: scheduleHour,
+      poster_meta: posterMeta,
+    };
+    const snapshot = JSON.stringify(payload);
+    if (snapshot === lastSavedSnapshotRef.current) return;
+
+    setAutoSaveState('saving');
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch('/api/config', {
+          method: 'POST',
+          headers: authHeaders(),
+          body: snapshot,
+        });
+        if (res.ok) {
+          lastSavedSnapshotRef.current = snapshot;
+          setAutoSaveState('saved');
+        } else {
+          setAutoSaveState('error');
+        }
+      } catch {
+        setAutoSaveState('error');
+      }
+    }, 700);
+
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accessToken, contentTopic, imageStyle, geminiKey, autoGenerateEnabled, scheduleHour, posterMeta]);
+
   async function handleLogout() {
     const supabase = getSupabaseClient();
     await supabase.auth.signOut();
+    configLoadedRef.current = false;
+    lastSavedSnapshotRef.current = '';
+    setAutoSaveState('idle');
     setAccessToken(null);
     setUserEmail(null);
     setImages([]);
@@ -327,11 +388,33 @@ export default function HomePage() {
         notify(data.error || 'Gagal mengunggah foto narasumber.', 'err');
         return;
       }
-      setPosterMeta((prev) => ({ ...prev, foto_narasumber: data.url }));
+      const updatedMeta: PosterMeta = { ...posterMeta, foto_narasumber: data.url };
+      setPosterMeta(updatedMeta);
+
+      // Persist immediately so a quick refresh never loses the uploaded speaker cutout
+      const savePayload = {
+        content_topic: contentTopic,
+        image_style: imageStyle,
+        gemini_api_key: geminiKey,
+        auto_post_enabled: autoGenerateEnabled,
+        schedule_hour: scheduleHour,
+        poster_meta: updatedMeta,
+      };
+      const saveSnapshot = JSON.stringify(savePayload);
+      const saveRes = await fetch('/api/config', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: saveSnapshot,
+      });
+      if (saveRes.ok) {
+        lastSavedSnapshotRef.current = saveSnapshot;
+        setAutoSaveState('saved');
+      }
+
       notify(
         aiUsed
-          ? 'Background berhasil dipotong rapi oleh AI dan tepi foto dibersihkan. Klik Simpan Pengaturan untuk mengunci ke jadwal harian.'
-          : 'Foto narasumber diperbarui dan tepi transparansi dibersihkan. Klik Simpan Pengaturan untuk mengunci ke jadwal harian.',
+          ? 'Background berhasil dipotong rapi oleh AI dan langsung tersimpan otomatis.'
+          : 'Foto narasumber diperbarui dan langsung tersimpan otomatis.',
         'ok'
       );
     } catch (err) {
@@ -362,8 +445,18 @@ export default function HomePage() {
       });
       const data = await res.json();
       if (res.ok) {
+        lastSavedSnapshotRef.current = JSON.stringify({
+          content_topic: contentTopic,
+          image_style: imageStyle,
+          gemini_api_key: geminiKey,
+          auto_post_enabled: autoGenerateEnabled,
+          schedule_hour: scheduleHour,
+          poster_meta: posterMeta,
+        });
+        setAutoSaveState('saved');
         notify('Pengaturan visual berhasil disimpan.', 'ok');
       } else {
+        setAutoSaveState('error');
         notify(data.error || 'Gagal menyimpan pengaturan.', 'err');
       }
     } finally {
@@ -1206,7 +1299,7 @@ export default function HomePage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2.5 pt-1">
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
             <button
               type="submit"
               disabled={loading}
@@ -1230,6 +1323,23 @@ export default function HomePage() {
               </svg>
               {loading ? 'Memproses...' : 'Generate Gambar Sekarang'}
             </button>
+            {autoSaveState !== 'idle' && (
+              <span
+                className={`text-[11px] font-medium ${
+                  autoSaveState === 'saving'
+                    ? 'text-blue-600 dark:text-blue-400'
+                    : autoSaveState === 'error'
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : 'text-emerald-600 dark:text-emerald-400'
+                }`}
+              >
+                {autoSaveState === 'saving'
+                  ? 'Menyimpan otomatis...'
+                  : autoSaveState === 'error'
+                  ? 'Gagal simpan otomatis'
+                  : 'Tersimpan otomatis'}
+              </span>
+            )}
           </div>
         </form>
 
