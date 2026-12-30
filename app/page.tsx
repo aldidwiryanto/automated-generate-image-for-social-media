@@ -38,10 +38,8 @@ export default function HomePage() {
   const [authKind, setAuthKind] = useState<'ok' | 'err' | 'info'>('err');
 
   // Dashboard state
-  const [contentTopic, setContentTopic] = useState('Tips bisnis digital dan pemasaran online');
-  const [imageStyle, setImageStyle] = useState(
-    'Modern minimalist editorial illustration, clean lighting, high contrast'
-  );
+  const [contentTopic, setContentTopic] = useState(TOPIC_PRESETS[0]);
+  const [imageStyle, setImageStyle] = useState(STYLE_PRESETS[0]);
   const [autoGenerateEnabled, setAutoGenerateEnabled] = useState(true);
   const [statusMsg, setStatusMsg] = useState('');
   const [statusKind, setStatusKind] = useState<'ok' | 'info' | 'err'>('info');
