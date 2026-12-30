@@ -1208,7 +1208,7 @@ export default function HomePage() {
                 </div>
 
                 <label className="block space-y-1 text-xs sm:col-span-2">
-                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Label Atas (Badge Kecil — kosongkan untuk sembunyikan)</span>
+                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Label Atas</span>
                   <input
                     type="text"
                     value={posterMeta.label_atas ?? DEFAULT_POSTER_META.label_atas ?? ''}
