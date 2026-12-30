@@ -1225,27 +1225,40 @@ export default function HomePage() {
               </summary>
               <div className="grid gap-3 sm:grid-cols-2 mt-4">
                 <div className="sm:col-span-2 flex flex-col sm:flex-row sm:items-center gap-4 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/80 p-4">
-                  <a
-                    href={posterMeta.foto_narasumber || '/speaker-default.png'}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title="Klik untuk melihat foto ukuran penuh"
-                    className="relative mx-auto sm:mx-0 w-44 sm:w-52 aspect-[4/5] rounded-xl border border-sky-200/80 dark:border-zinc-700 bg-gradient-to-b from-sky-50 to-blue-100/70 dark:from-zinc-800 dark:to-zinc-900 overflow-hidden flex items-end justify-center shrink-0 pt-2 hover:border-blue-400 dark:hover:border-blue-500 transition-colors cursor-zoom-in"
-                  >
-                    {posterMeta.background_mode === 'photo' && posterMeta.foto_background_asli && (
+                  {posterMeta.foto_narasumber === 'none' ? (
+                    <div className="mx-auto sm:mx-0 w-44 sm:w-52 aspect-[4/5] rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950/60 flex flex-col items-center justify-center text-center px-3 shrink-0">
+                      <svg className="h-7 w-7 text-zinc-400 dark:text-zinc-500 mb-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                        <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+                        <circle cx="9" cy="9" r="2" />
+                        <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+                      </svg>
+                      <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                        Belum ada foto
+                      </span>
+                    </div>
+                  ) : (
+                    <a
+                      href={posterMeta.foto_narasumber || '/speaker-default.png'}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="Klik untuk melihat foto ukuran penuh"
+                      className="relative mx-auto sm:mx-0 w-44 sm:w-52 aspect-[4/5] rounded-xl border border-sky-200/80 dark:border-zinc-700 bg-gradient-to-b from-sky-50 to-blue-100/70 dark:from-zinc-800 dark:to-zinc-900 overflow-hidden flex items-end justify-center shrink-0 pt-2 hover:border-blue-400 dark:hover:border-blue-500 transition-colors cursor-zoom-in"
+                    >
+                      {posterMeta.background_mode === 'photo' && posterMeta.foto_background_asli && (
+                        <img
+                          src={posterMeta.foto_background_asli}
+                          alt=""
+                          aria-hidden="true"
+                          className="absolute inset-0 h-full w-full object-cover blur-[3px] scale-105 opacity-95"
+                        />
+                      )}
                       <img
-                        src={posterMeta.foto_background_asli}
-                        alt=""
-                        aria-hidden="true"
-                        className="absolute inset-0 h-full w-full object-cover blur-[3px] scale-105 opacity-95"
+                        src={posterMeta.foto_narasumber || '/speaker-default.png'}
+                        alt="Foto narasumber"
+                        className="relative z-10 max-h-full max-w-full object-contain drop-shadow-[0_6px_12px_rgba(11,37,84,0.28)]"
                       />
-                    )}
-                    <img
-                      src={posterMeta.foto_narasumber || '/speaker-default.png'}
-                      alt="Foto narasumber"
-                      className="relative z-10 max-h-full max-w-full object-contain drop-shadow-[0_6px_12px_rgba(11,37,84,0.28)]"
-                    />
-                  </a>
+                    </a>
+                  )}
                   <div className="flex-1 space-y-3">
                     <label className="block space-y-1 text-xs">
                       <span className="font-medium text-zinc-700 dark:text-zinc-300">
@@ -1270,20 +1283,22 @@ export default function HomePage() {
                         />
                         {uploadingSpeaker ? 'Memproses AI...' : 'Upload / Ganti Foto'}
                       </label>
-                      {posterMeta.foto_narasumber && (
+                      {posterMeta.foto_narasumber !== 'none' && (
                         <button
                           type="button"
-                          onClick={() =>
-                            setPosterMeta({
+                          onClick={() => {
+                            const next: PosterMeta = {
                               ...posterMeta,
-                              foto_narasumber: '',
+                              foto_narasumber: 'none',
                               foto_background_asli: '',
                               background_mode: 'ai',
-                            })
-                          }
-                          className="rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-[0.98] px-2.5 py-1.5 text-[11px] font-medium text-zinc-600 dark:text-zinc-300 transition-all"
+                            };
+                            posterMetaRef.current = next;
+                            setPosterMeta(next);
+                          }}
+                          className="rounded-md border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-950/90 active:scale-[0.98] px-2.5 py-1.5 text-[11px] font-medium text-rose-700 dark:text-rose-300 transition-all"
                         >
-                          Pakai Foto Bawaan
+                          Hapus Foto
                         </button>
                       )}
                     </div>

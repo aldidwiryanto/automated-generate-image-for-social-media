@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ImageResponse } from 'next/og';
-import sharp from 'sharp';
+import sharp, { type OverlayOptions } from 'sharp';
 import {
   DEFAULT_POSTER_META,
   LEGACY_DEFAULT_SPEAKER_1,
@@ -367,17 +367,12 @@ export async function renderPosterOverlay({
   isPhotoBackdrop?: boolean;
 }): Promise<{ buffer: Buffer; mimeType: string; frameVariant: FrameVariant }> {
   const activeFrame = frameVariant ?? pickFrameVariant();
+  const hideSpeaker = (meta.foto_narasumber || '').trim() === 'none';
+
   const [speakerRaw, fonts] = await Promise.all([
-    loadSpeakerBuffer(meta.foto_narasumber),
+    hideSpeaker ? Promise.resolve(null) : loadSpeakerBuffer(meta.foto_narasumber),
     loadPosterFonts(),
   ]);
-  const { speakerPng, shadowPng, width: spkW, height: spkH } =
-    await buildSpeakerAndShadow(speakerRaw);
-
-  // Anchor bottom of portrait at y=988 so waist tucks cleanly behind the full-width schedule bar
-  const speakerBottom = 988;
-  const speakerTop = Math.max(236, speakerBottom - spkH);
-  const speakerLeft = Math.round((1080 - spkW) / 2);
 
   const overlaySvg = isPhotoBackdrop
     ? buildPhotoBackdropWashSvg()
@@ -392,12 +387,23 @@ export async function renderPosterOverlay({
     basePipeline = basePipeline.blur(6.5).modulate({ saturation: 0.98, brightness: 1.02 });
   }
 
-  const compositedStage = await basePipeline
-    .composite([
-      { input: studioOverlayPng, top: 0, left: 0 },
+  const compositeLayers: OverlayOptions[] = [{ input: studioOverlayPng, top: 0, left: 0 }];
+
+  if (speakerRaw) {
+    const { speakerPng, shadowPng, width: spkW, height: spkH } =
+      await buildSpeakerAndShadow(speakerRaw);
+    // Anchor bottom of portrait at y=988 so waist tucks cleanly behind the full-width schedule bar
+    const speakerBottom = 988;
+    const speakerTop = Math.max(236, speakerBottom - spkH);
+    const speakerLeft = Math.round((1080 - spkW) / 2);
+    compositeLayers.push(
       { input: shadowPng, top: speakerTop - 36 + 14, left: speakerLeft - 36 + 6 },
-      { input: speakerPng, top: speakerTop, left: speakerLeft },
-    ])
+      { input: speakerPng, top: speakerTop, left: speakerLeft }
+    );
+  }
+
+  const compositedStage = await basePipeline
+    .composite(compositeLayers)
     .jpeg({ quality: 94 })
     .toBuffer();
 
