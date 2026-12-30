@@ -107,6 +107,12 @@ export default function HomePage() {
       window.history.replaceState({}, '', window.location.pathname);
     }
 
+    const cleanTrailingHash = () => {
+      if (window.location.href.endsWith('#')) {
+        window.history.replaceState({}, '', window.location.pathname + window.location.search);
+      }
+    };
+
     const code = params.get('code');
     const initSession = async () => {
       if (code) {
@@ -127,6 +133,7 @@ export default function HomePage() {
       }
 
       const { data } = await supabase.auth.getSession();
+      cleanTrailingHash();
       const token = data.session?.access_token || null;
       setAccessToken(token);
       setUserEmail(data.session?.user?.email || null);
@@ -139,6 +146,7 @@ export default function HomePage() {
     initSession();
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      cleanTrailingHash();
       const token = session?.access_token || null;
       setAccessToken(token);
       setUserEmail(session?.user?.email || null);
