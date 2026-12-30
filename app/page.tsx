@@ -1182,7 +1182,7 @@ export default function HomePage() {
             </label>
 
             {/* Detail Teks Poster & Foto Narasumber Tunggal */}
-            <details className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/50 p-4">
+            <details open className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/50 p-4">
               <summary className="cursor-pointer text-xs font-semibold text-zinc-800 dark:text-zinc-200 select-none">
                 Detail Poster &amp; Narasumber (Foto, Judul, Jadwal, Benefit, Kontak)
               </summary>
