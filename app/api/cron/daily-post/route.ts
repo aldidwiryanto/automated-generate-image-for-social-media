@@ -7,7 +7,7 @@ import {
   type PosterMeta,
   renderPosterOverlay,
 } from '@/lib/posterTemplate';
-import { STYLE_PRESETS, TOPIC_PRESETS, pickRandom } from '@/lib/presets';
+import { STYLE_PRESETS, TOPIC_PRESETS, pickDifferent } from '@/lib/presets';
 import { getSupabaseAdmin } from '@/lib/supabase';
 
 const DAILY_AUTO_POST_LIMIT = 1;
@@ -106,8 +106,8 @@ export async function GET(request: Request) {
       const city = activeCities[currentIndex];
       const nextIndex = (currentIndex + 1) % activeCities.length;
 
-      const topic = pickRandom(TOPIC_PRESETS) || config.content_topic;
-      const style = STYLE_PRESETS[0] || config.image_style;
+      const topic = pickDifferent(TOPIC_PRESETS, config.content_topic || '');
+      const style = pickDifferent(STYLE_PRESETS, config.image_style || '');
       const geminiKey = String(config.gemini_api_key || '').trim();
 
       const savedMeta: Partial<PosterMeta> = config.poster_meta || {};
@@ -177,9 +177,21 @@ export async function GET(request: Request) {
         status,
       });
 
+      const nextTopic = pickDifferent(TOPIC_PRESETS, topic);
+      const nextStyle = pickDifferent(STYLE_PRESETS, style);
+
       await supabase
         .from('user_configs')
-        .update({ city_index: nextIndex, updated_at: new Date().toISOString() })
+        .update({
+          city_index: nextIndex,
+          content_topic: nextTopic,
+          image_style: nextStyle,
+          poster_meta: {
+            ...savedMeta,
+            subjudul: nextTopic.replace(/^poster\s+/i, '').trim(),
+          },
+          updated_at: new Date().toISOString(),
+        })
         .eq('user_id', config.user_id);
 
       console.log('[daily-post] Completed:', {

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { removePhotoBackgroundClient } from '@/lib/clientBackgroundRemoval';
 import {
+  CAPTION_PRESETS,
   DAILY_IMAGE_LIMIT,
   DEFAULT_POSTER_META,
   LEGACY_DEFAULT_SPEAKER_1,
@@ -57,9 +58,7 @@ export default function HomePage() {
   const [metaToken, setMetaToken] = useState('');
   const [igUserId, setIgUserId] = useState('');
   const [geminiKey, setGeminiKey] = useState('');
-  const [igCaption, setIgCaption] = useState(
-    'Informasi pelatihan & workshop terbaru untuk meningkatkan skill digital Anda. Daftar sekarang! #Pelatihan #Workshop #DigitalMarketing'
-  );
+  const [igCaption, setIgCaption] = useState(CAPTION_PRESETS[0]);
   const [statusMsg, setStatusMsg] = useState('');
   const [statusKind, setStatusKind] = useState<'ok' | 'info' | 'err'>('info');
   const [loading, setLoading] = useState(false);
@@ -172,8 +171,8 @@ export default function HomePage() {
     if (cfgRes.ok) {
       const { config } = await cfgRes.json();
       if (config) {
-        const nextTopic = config.content_topic || TOPIC_PRESETS[0];
-        const nextStyle = config.image_style || STYLE_PRESETS[0];
+        const nextTopic = pickDifferent(TOPIC_PRESETS, config.content_topic || '');
+        const nextStyle = pickDifferent(STYLE_PRESETS, config.image_style || '');
         const nextGemini = config.gemini_api_key || '';
         const nextAuto = Boolean(config.auto_post_enabled);
         const nextHour =
@@ -187,9 +186,14 @@ export default function HomePage() {
             nextMeta.narasumber_1 = DEFAULT_POSTER_META.narasumber_1;
           }
         }
+        nextMeta = {
+          ...nextMeta,
+          subjudul: nextTopic.replace(/^poster\s+/i, '').trim(),
+        };
 
-        if (config.content_topic) setContentTopic(config.content_topic);
-        if (config.image_style) setImageStyle(config.image_style);
+        setContentTopic(nextTopic);
+        setImageStyle(nextStyle);
+        setIgCaption((prev) => pickDifferent(CAPTION_PRESETS, prev));
         if (config.meta_access_token) setMetaToken(config.meta_access_token);
         if (config.ig_user_id) setIgUserId(config.ig_user_id);
         if (config.gemini_api_key) setGeminiKey(config.gemini_api_key);
@@ -595,6 +599,7 @@ export default function HomePage() {
         return;
       }
       notify('Berhasil diposting ke Instagram!', 'ok');
+      setIgCaption((prev) => pickDifferent(CAPTION_PRESETS, prev));
       await loadData();
     } finally {
       setLoading(false);

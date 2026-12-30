@@ -138,6 +138,19 @@ export const STYLE_PRESETS = [
   'Elevated clean promotional poster, crisp modular layout, balanced negative space, studio clarity',
 ];
 
+export const CAPTION_PRESETS = [
+  'Pendaftaran pelatihan batch terbaru sudah dibuka. Materi disusun praktis biar langsung bisa dipakai untuk kebutuhan kerja dan bisnis. Cek tautan di bio untuk daftar. #Pelatihan #Workshop #SkillDigital',
+  'Mau mulai belajar promosi digital dari nol? Kelas ini cocok untuk pemula, mahasiswa, maupun pelaku UMKM. Amankan kursimu lewat tautan di bio. #DigitalMarketing #BelajarBareng #UMKM',
+  'Waktunya upgrade skill dengan materi yang langsung praktik. Kuota peserta terbatas supaya sesi diskusi tetap efektif. Info lengkap dan pendaftaran ada di bio. #WorkshopOnline #PelatihanKerja #KarierDigital',
+  'Bingung cara bikin konten promosi yang rapi dan konsisten? Ikuti sesi pelatihan bareng pemateri praktisi minggu ini. Daftar sekarang lewat DM atau tautan di bio. #KontenKreatif #KelasOnline #PromosiDigital',
+  'Kesempatan belajar langsung strategi media sosial, branding, dan optimasi penjualan dalam satu sesi terarah. Cek jadwal dan syarat pendaftaran di bio kami. #SeminarDigital #Workshop #InfoPelatihan',
+  'Biar usahamu makin mudah ditemukan pelanggan secara online, yuk ikuti kelas praktis ini bersama peserta dari berbagai kota. Klik tautan di bio untuk info lebih lanjut. #BisnisOnline #UMKMNaikKelas #Pelatihan',
+  'Dari riset konten sampai eksekusi promosi, semua dibahas dengan bahasa sederhana dan studi kasus nyata. Daftar lebih awal sebelum kuota penuh lewat tautan di bio. #BelajarDigital #KelasPraktis #Workshop',
+  'Tertarik meningkatkan kemampuan presentasi, komunikasi bisnis, dan pemasaran online? Sesi ini terbuka untuk umum dan dilengkapi e-sertifikat. Hubungi admin di kontak poster. #InfoWorkshop #PengembanganDiri #Pelatihan',
+  'Satu sesi padat untuk membantu kamu menyusun strategi konten yang lebih rapi dan terukur. Ajak teman atau rekan tim untuk ikut bareng. Pendaftaran tersedia di bio. #SocialMediaMarketing #KelasKreatif #Webinar',
+  'Jangan tunggu nanti untuk mulai mengasah skill yang dibutuhkan dunia kerja saat ini. Daftar pelatihan terbaru kami lewat formulir di bio. #Bootcamp #SkillBaru #InfoSeminar',
+];
+
 export function pickDifferent(list: string[], current: string): string {
   const options = list.filter((item) => item !== current);
   const pool = options.length > 0 ? options : list;
