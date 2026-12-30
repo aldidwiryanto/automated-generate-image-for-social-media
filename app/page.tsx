@@ -1037,34 +1037,35 @@ export default function HomePage() {
                 className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-colors"
               />
             </label>
-            <label className="block space-y-1.5 text-sm sm:col-span-2">
+            <div className="block space-y-1.5 text-sm sm:col-span-2">
               <div className="flex items-center justify-between">
-                <span className="font-medium text-zinc-800 dark:text-zinc-200 text-xs">
+                <label htmlFor="ig-user-id" className="font-medium text-zinc-800 dark:text-zinc-200 text-xs">
                   Instagram Business Account ID
-                </span>
+                </label>
                 <button
                   type="button"
                   onClick={handleDetectIg}
                   disabled={loading}
-                  className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50"
+                  className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50 cursor-pointer"
                 >
                   Ambil Otomatis
                 </button>
               </div>
               <input
+                id="ig-user-id"
                 type="text"
                 value={igUserId}
                 onChange={(e) => setIgUserId(e.target.value)}
                 placeholder="17841400..."
                 className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-colors"
               />
-            </label>
-            <label className="block space-y-1.5 text-sm sm:col-span-2">
+            </div>
+            <div className="block space-y-1.5 text-sm sm:col-span-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <span className="font-medium text-zinc-800 dark:text-zinc-200 text-xs">
+                  <label htmlFor="ig-caption" className="font-medium text-zinc-800 dark:text-zinc-200 text-xs">
                     Caption Default (Saat Post ke Instagram)
-                  </span>
+                  </label>
                   <span
                     className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
                       posterMeta.caption_mode === 'manual'
@@ -1086,7 +1087,7 @@ export default function HomePage() {
                       caption_mode: 'random',
                     }));
                   }}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 cursor-pointer"
                 >
                   <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22" />
@@ -1099,6 +1100,7 @@ export default function HomePage() {
                 </button>
               </div>
               <textarea
+                id="ig-caption"
                 rows={7}
                 value={igCaption}
                 onChange={(e) => {
@@ -1112,7 +1114,7 @@ export default function HomePage() {
                 }}
                 className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-colors leading-relaxed resize-y"
               />
-            </label>
+            </div>
           </div>
           <div className="flex flex-wrap gap-2.5 pt-1">
             <button
@@ -1149,18 +1151,18 @@ export default function HomePage() {
           </div>
 
           <div className="space-y-4">
-            <label className="block space-y-1.5 text-sm">
+            <div className="block space-y-1.5 text-sm">
               <div className="flex items-center justify-between">
-                <span className="font-medium text-zinc-800 dark:text-zinc-200 text-xs">
+                <label htmlFor="content-topic" className="font-medium text-zinc-800 dark:text-zinc-200 text-xs">
                   Topik / Objek Gambar
-                </span>
+                </label>
                 <button
                   type="button"
                   onClick={() => {
                     const nextTopic = pickDifferent(TOPIC_PRESETS, contentTopic);
                     setContentTopic(nextTopic);
                   }}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 cursor-pointer"
                 >
                   <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22" />
@@ -1173,23 +1175,24 @@ export default function HomePage() {
                 </button>
               </div>
               <input
+                id="content-topic"
                 type="text"
                 value={contentTopic}
                 onChange={(e) => setContentTopic(e.target.value)}
                 placeholder="Contoh: Tips bisnis digital dan pemasaran online"
                 className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-colors"
               />
-            </label>
+            </div>
 
-            <label className="block space-y-1.5 text-sm">
+            <div className="block space-y-1.5 text-sm">
               <div className="flex items-center justify-between">
-                <span className="font-medium text-zinc-800 dark:text-zinc-200 text-xs">
+                <label htmlFor="image-style" className="font-medium text-zinc-800 dark:text-zinc-200 text-xs">
                   Gaya Visual (Style Prompt)
-                </span>
+                </label>
                 <button
                   type="button"
                   onClick={() => setImageStyle((prev) => pickDifferent(STYLE_PRESETS, prev))}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 cursor-pointer"
                 >
                   <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M12 3a9 9 0 0 0 0 18c1.1 0 2-.9 2-2v-.5c0-.5.2-1 .6-1.4.4-.4.9-.6 1.4-.6h2c2.2 0 4-1.8 4-4 0-5-4.5-9.5-10-9.5Z" />
@@ -1201,13 +1204,14 @@ export default function HomePage() {
                 </button>
               </div>
               <input
+                id="image-style"
                 type="text"
                 value={imageStyle}
                 onChange={(e) => setImageStyle(e.target.value)}
                 placeholder="Contoh: Modern minimalist editorial illustration, clean lighting"
                 className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-colors"
               />
-            </label>
+            </div>
 
             <label className="block space-y-1.5 text-sm">
               <span className="font-medium text-zinc-800 dark:text-zinc-200 text-xs">
