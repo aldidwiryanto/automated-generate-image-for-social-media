@@ -119,7 +119,7 @@ export async function GET(request: Request) {
         ...DEFAULT_POSTER_META,
         ...savedMeta,
         narasumber_1: resolvedSpeaker,
-        subjudul: topic.replace(/^poster\s+/i, '').trim(),
+        subjudul: savedMeta.subjudul || topic.replace(/^poster\s+/i, '').trim(),
         lokasi: savedMeta.lokasi || `${city} & Online Zoom`,
       };
 
@@ -186,10 +186,6 @@ export async function GET(request: Request) {
           city_index: nextIndex,
           content_topic: nextTopic,
           image_style: nextStyle,
-          poster_meta: {
-            ...savedMeta,
-            subjudul: nextTopic.replace(/^poster\s+/i, '').trim(),
-          },
           updated_at: new Date().toISOString(),
         })
         .eq('user_id', config.user_id);

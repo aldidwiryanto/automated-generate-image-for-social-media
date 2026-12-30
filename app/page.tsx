@@ -186,10 +186,6 @@ export default function HomePage() {
             nextMeta.narasumber_1 = DEFAULT_POSTER_META.narasumber_1;
           }
         }
-        nextMeta = {
-          ...nextMeta,
-          subjudul: nextTopic.replace(/^poster\s+/i, '').trim(),
-        };
 
         setContentTopic(nextTopic);
         setImageStyle(nextStyle);
