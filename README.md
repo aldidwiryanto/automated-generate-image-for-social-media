@@ -1,51 +1,37 @@
 # Auto-Generate Image Studio
 
-Layanan pembuat gambar otomatis berbasis AI (gratis via Pollinations.ai) dengan jadwal **5x sehari** (`08.00`, `11.00`, `14.00`, `17.00`, `20.00 WIB`) via GitHub Actions dan batas maksimal **10 gambar/hari**. Setiap gambar otomatis tersimpan di **Supabase Storage** untuk diintegrasikan ke sistem auto-post media sosial (caption, rotasi kota, dan publish Instagram).
+Aplikasi web **Auto-Generate Poster & Auto-Post Instagram Bisnis** berbasis **Next.js + Supabase + Vercel**. Sistem dapat menghasilkan poster bertema **pelatihan & promosi** secara otomatis (gratis via Pollinations.ai dengan auto-retry), membuat caption otomatis (Google Gemini API gratis dengan fallback template Indonesia), dan memposting langsung ke **Instagram Bisnis** **1x sehari** sesuai jam **WIB** pilihan pengguna.
 
-**Live App:** https://automated-generate-image-for-social.vercel.app
+**Live App:** https://autopost.aldiryanto.my.id
 
-## Integrasi Otomatis ke Sistem Auto-Post
+## Fitur Utama
+- **Autentikasi Lengkap (Light & Dark Mode):** login/daftar menggunakan **Email & Kata Sandi** atau **Google OAuth** (Supabase Auth) lengkap dengan transisi tab halus, reset kata sandi, toggle lihat sandi, dan switch tema Light/Dark ala Linear/Vercel.
+- **1. Koneksi Instagram Bisnis:** input Meta Developers Access Token, deteksi otomatis **Instagram Business Account ID** (`Ambil Otomatis`), uji koneksi (`Test Koneksi Meta`), dan caption default.
+- **2. Pengaturan Visual Gambar & Jadwal:**
+  - **50 topik & 50 gaya visual** khusus **poster pelatihan, workshop, seminar, bootcamp, webinar, dan promosi** (tombol `Acak Topik` & `Acak Gaya`).
+  - Input opsional **Google Gemini API Key** untuk caption AI otomatis (jika kosong, otomatis memakai template caption pelatihan Indonesia yang bervariasi).
+  - Toggle **Auto-Post Instagram Otomatis (1x sehari)** dengan pilihan **Jam (WIB)** `00:00` – `23:00 WIB` (disimpan di kolom `schedule_hour`).
+  - Tombol **Generate Gambar Sekarang** untuk membuat poster + caption manual kapan saja.
+- **3. Galeri & Riwayat Gambar:** grid 3 kolom berisi seluruh poster yang telah dibuat, dilengkapi badge `Terpost`, tombol **Post ke Instagram**, **Copy URL**, **Buka**, dan **Hapus** (menghapus data database sekaligus file di Supabase Storage).
 
-Sistem auto-post cukup memanggil endpoint berikut untuk mengambil URL HTTPS gambar terbaru:
+## Penjadwalan Otomatis (GitHub Actions)
+Workflow berada di `.github/workflows/auto-generate-images.yml` dan mengecek setiap jam (`0 * * * *`). Endpoint `/api/cron/daily-post` hanya memposting **1x sehari** tepat pada jam WIB (`schedule_hour`) yang dipilih pengguna di dashboard.
+- Tambahkan repository secret `CRON_SECRET` di **Settings → Secrets and variables → Actions** dengan nilai yang sama seperti di Vercel.
+
+## Endpoint Integrasi Gambar Terbaru
+Sistem eksternal (mis. auto-post lain) juga dapat mengambil URL HTTPS gambar terbaru kapan saja melalui:
 
 ```http
-GET https://automated-generate-image-for-social.vercel.app/api/latest-image
-```
-
-### Contoh Response
-
-```json
-{
-  "ok": true,
-  "id": "...",
-  "date": "2026-12-29",
-  "imageUrl": "https://<project>.supabase.co/storage/v1/object/public/social-images/...",
-  "prompt": "...",
-  "createdAt": "..."
-}
+GET https://autopost.aldiryanto.my.id/api/latest-image
 ```
 
 ### Contoh Penggunaan (Node.js / JavaScript)
 
 ```js
-const res = await fetch("https://automated-generate-image-for-social.vercel.app/api/latest-image");
+const res = await fetch("https://autopost.aldiryanto.my.id/api/latest-image");
 const data = await res.json();
 const imageUrl = data.imageUrl;
 ```
-
-Nilai `imageUrl` bisa langsung dikirim ke Meta Graph API (`image_url`) tanpa upload/inject gambar manual ke Git.
-
-## Fitur Dashboard
-- **Desain Minimalis (Light & Dark Mode):** tampilan bersih ala Linear/Vercel dengan tombol switch tema di header (tersimpan di `localStorage`) serta indikator kuota harian (`Hari ini: X / 10`).
-- **Pengaturan Visual Gambar:** atur topik/objek gambar, gaya visual (style prompt), dan toggle jadwal auto-generate otomatis.
-- **Acak Topik & Gaya:** tombol `Acak Topik` dan `Acak Gaya` dari preset siap pakai agar hasil visual lebih bervariasi.
-- **Generate Manual:** tombol `Generate Gambar Sekarang` untuk membuat gambar baru kapan saja, dilengkapi preview hasil terbaru (`Copy URL Gambar` & `Download Gambar`).
-- **Galeri & Riwayat Gambar:** grid 3 kolom berisi seluruh gambar yang telah dibuat, lengkap dengan tombol `Copy URL`, `Buka`, dan `Hapus` (menghapus data di database sekaligus file di Supabase Storage).
-
-## Penjadwalan Otomatis (GitHub Actions)
-Workflow berada di `.github/workflows/auto-generate-images.yml` dan berjalan otomatis setiap hari pada pukul **08.00, 11.00, 14.00, 17.00, dan 20.00 WIB**.
-- Tambahkan repository secret `CRON_SECRET` di **Settings → Secrets and variables → Actions** dengan nilai yang sama seperti di Vercel.
-- Setiap proses otomatis memilih topik & gaya acak dan berhenti setelah mencapai batas harian **10 gambar/hari** (`lib/presets.ts`).
 
 ## Environment Variables
 Salin `.env.example` ke `.env.local` (dan isi di Vercel **Settings → Environment Variables**):
