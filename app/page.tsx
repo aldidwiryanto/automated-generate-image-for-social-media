@@ -363,14 +363,6 @@ export default function HomePage() {
     setStatusMsg('');
   }
 
-  function handleCancelSpeakerUpload() {
-    uploadAbortRef.current?.abort();
-    uploadRunIdRef.current++;
-    setUploadingSpeaker(false);
-    setSpeakerUploadNote('');
-    notify('Upload foto dibatalkan.', 'info');
-  }
-
   function handleSelectBackgroundMode(mode: 'ai' | 'photo') {
     setPosterMeta((prev) => {
       const next = { ...prev, background_mode: mode };
@@ -1278,15 +1270,6 @@ export default function HomePage() {
                         />
                         {uploadingSpeaker ? 'Memproses AI...' : 'Upload / Ganti Foto'}
                       </label>
-                      {uploadingSpeaker && (
-                        <button
-                          type="button"
-                          onClick={handleCancelSpeakerUpload}
-                          className="rounded-md border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-950/90 active:scale-[0.98] px-2.5 py-1.5 text-[11px] font-medium text-rose-700 dark:text-rose-300 transition-all"
-                        >
-                          Batal
-                        </button>
-                      )}
                       {posterMeta.foto_narasumber && (
                         <button
                           type="button"
