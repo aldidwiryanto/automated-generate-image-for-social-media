@@ -70,10 +70,10 @@ export async function generateImage({
   city: string;
 }): Promise<{ buffer: Buffer; mimeType: string; prompt: string }> {
   const locationHint =
-    city && city.toLowerCase() !== 'indonesia' ? `subtle local inspiration from ${city} Indonesia, ` : '';
-  const imagePrompt = `Square 1:1 promotional training poster visual about ${topic}, ${locationHint}${style}, clean modern poster composition with clear focal point, high contrast, balanced negative space, no garbled text, no watermark`;
+    city && city.toLowerCase() !== 'indonesia' ? `for an event in ${city} Indonesia, ` : '';
+  const imagePrompt = `Modern Indonesian training course and seminar poster flyer design about ${topic}, ${locationHint}${style}, vertical 4:5 Instagram poster composition, clean white and royal blue gradient wavy background, bold uppercase headline header aesthetic at the top, friendly young Indonesian speaker portrait in smart black blazer or shirt standing center, rounded royal blue info card panels at the bottom, crisp professional campus workshop graphic design, clean studio lighting, no watermark, no messy gibberish text`;
   const seed = Math.floor(Math.random() * 1_000_000);
-  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(imagePrompt)}?width=1024&height=1024&nologo=true&seed=${seed}`;
+  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(imagePrompt)}?width=1080&height=1350&nologo=true&seed=${seed}`;
 
   let lastStatus = 0;
   for (let attempt = 1; attempt <= 3; attempt++) {
