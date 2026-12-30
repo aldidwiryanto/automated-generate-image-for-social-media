@@ -1,5 +1,25 @@
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
+export function buildSmartCaption({ topic, city }: { topic: string; city?: string }): string {
+  const cleanTopic = topic.replace(/^poster\s+/i, '').trim() || 'pelatihan dan pengembangan skill digital';
+  const loc = city && city !== '-' ? ` di ${city}` : '';
+  const intros = [
+    `Saatnya tingkatkan skill Anda lewat ${cleanTopic}${loc}!`,
+    `Jangan lewatkan kesempatan mengikuti ${cleanTopic}${loc}.`,
+    `Ingin makin siap bersaing di era digital? Yuk ikuti ${cleanTopic}${loc}!`,
+    `Waktunya upgrade kompetensi Anda bersama ${cleanTopic}${loc}.`,
+  ];
+  const ctas = [
+    'Kuota terbatas — amankan kursi Anda sekarang dan hubungi kami melalui DM atau tautan di bio!',
+    'Daftar sekarang sebelum kuota penuh. Info lengkap tersedia di bio!',
+    'Ajak rekan atau tim Anda untuk ikut belajar bersama. Klik tautan di bio untuk pendaftaran!',
+  ];
+  const intro = intros[Math.floor(Math.random() * intros.length)];
+  const cta = ctas[Math.floor(Math.random() * ctas.length)];
+  const locTag = city && city !== '-' ? ` #${city.replace(/\s+/g, '')}` : '';
+  return `${intro}\n\nMateri praktis, mudah dipahami, dan langsung bisa diterapkan untuk mendukung karir maupun bisnis Anda.\n\n${cta}\n\n#Pelatihan #Workshop #Seminar #SkillDigital #InfoPelatihan${locTag}`;
+}
+
 export async function generateCaption({
   apiKey,
   topic,

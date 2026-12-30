@@ -7,6 +7,8 @@ import { getSupabaseClient } from '@/lib/supabase';
 interface ImageLog {
   id: string;
   post_date: string;
+  city?: string;
+  caption?: string;
   image_prompt: string;
   image_url: string | null;
   status: string;
@@ -43,6 +45,7 @@ export default function HomePage() {
   const [autoGenerateEnabled, setAutoGenerateEnabled] = useState(true);
   const [metaToken, setMetaToken] = useState('');
   const [igUserId, setIgUserId] = useState('');
+  const [geminiKey, setGeminiKey] = useState('');
   const [igCaption, setIgCaption] = useState(
     'Informasi pelatihan & workshop terbaru untuk meningkatkan skill digital Anda. Daftar sekarang! #Pelatihan #Workshop #DigitalMarketing'
   );
@@ -54,6 +57,8 @@ export default function HomePage() {
   const [todayWIB, setTodayWIB] = useState('');
   const [latestPreview, setLatestPreview] = useState<{
     date: string;
+    city?: string;
+    caption: string;
     imageUrl: string | null;
     imageDataUrl: string;
     prompt: string;
@@ -154,6 +159,7 @@ export default function HomePage() {
         if (config.image_style) setImageStyle(config.image_style);
         if (config.meta_access_token) setMetaToken(config.meta_access_token);
         if (config.ig_user_id) setIgUserId(config.ig_user_id);
+        if (config.gemini_api_key) setGeminiKey(config.gemini_api_key);
         setAutoGenerateEnabled(Boolean(config.auto_post_enabled));
       }
     }
@@ -265,6 +271,7 @@ export default function HomePage() {
         body: JSON.stringify({
           content_topic: contentTopic,
           image_style: imageStyle,
+          gemini_api_key: geminiKey,
           auto_post_enabled: autoGenerateEnabled,
         }),
       });
@@ -289,6 +296,7 @@ export default function HomePage() {
         body: JSON.stringify({
           content_topic: contentTopic,
           image_style: imageStyle,
+          gemini_api_key: geminiKey,
           enforce_daily_limit: false,
         }),
       });
@@ -299,11 +307,14 @@ export default function HomePage() {
       }
       setLatestPreview({
         date: data.date,
+        city: data.city,
+        caption: data.caption || igCaption,
         imageUrl: data.imageUrl,
         imageDataUrl: data.imageDataUrl,
         prompt: data.imagePrompt,
       });
-      notify('Gambar berhasil dibuat!', 'ok');
+      if (data.caption) setIgCaption(data.caption);
+      notify('Poster & caption berhasil dibuat!', 'ok');
       await loadData();
     } finally {
       setLoading(false);
@@ -386,7 +397,7 @@ export default function HomePage() {
     }
   }
 
-  async function handlePublishToIg(imageUrl: string, logId?: string) {
+  async function handlePublishToIg(imageUrl: string, logId?: string, captionOverride?: string) {
     setLoading(true);
     notify('Memposting gambar ke Instagram...', 'info');
     try {
@@ -395,7 +406,7 @@ export default function HomePage() {
         headers: authHeaders(),
         body: JSON.stringify({
           imageUrl,
-          caption: igCaption,
+          caption: captionOverride && captionOverride !== '-' ? captionOverride : igCaption,
           logId,
         }),
       });
@@ -755,123 +766,11 @@ export default function HomePage() {
           </div>
         )}
 
-        {/* 1. Pengaturan Visual Gambar */}
-        <form
-          onSubmit={handleSaveConfig}
-          className="bg-white dark:bg-[#111113] border border-zinc-200 dark:border-zinc-800/90 rounded-xl p-6 space-y-5"
-        >
-          <div>
-            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
-              1. Pengaturan Visual Gambar
-            </h2>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-              Tentukan objek utama, arahan gaya visual, dan jadwal otomatis harian.
-            </p>
-          </div>
-
-          <div className="space-y-4">
-            <label className="block space-y-1.5 text-sm">
-              <div className="flex items-center justify-between">
-                <span className="font-medium text-zinc-800 dark:text-zinc-200 text-xs">
-                  Topik / Objek Gambar
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setContentTopic((prev) => pickDifferent(TOPIC_PRESETS, prev))}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
-                >
-                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22" />
-                    <path d="m18 2 4 4-4 4" />
-                    <path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2" />
-                    <path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8" />
-                    <path d="m18 14 4 4-4 4" />
-                  </svg>
-                  Acak Topik
-                </button>
-              </div>
-              <input
-                type="text"
-                value={contentTopic}
-                onChange={(e) => setContentTopic(e.target.value)}
-                placeholder="Contoh: Tips bisnis digital dan pemasaran online"
-                className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-colors"
-              />
-            </label>
-
-            <label className="block space-y-1.5 text-sm">
-              <div className="flex items-center justify-between">
-                <span className="font-medium text-zinc-800 dark:text-zinc-200 text-xs">
-                  Gaya Visual (Style Prompt)
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setImageStyle((prev) => pickDifferent(STYLE_PRESETS, prev))}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
-                >
-                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M12 3a9 9 0 0 0 0 18c1.1 0 2-.9 2-2v-.5c0-.5.2-1 .6-1.4.4-.4.9-.6 1.4-.6h2c2.2 0 4-1.8 4-4 0-5-4.5-9.5-10-9.5Z" />
-                    <circle cx="8" cy="10" r="1" />
-                    <circle cx="12" cy="7.5" r="1" />
-                    <circle cx="16.5" cy="10" r="1" />
-                  </svg>
-                  Acak Gaya
-                </button>
-              </div>
-              <input
-                type="text"
-                value={imageStyle}
-                onChange={(e) => setImageStyle(e.target.value)}
-                placeholder="Contoh: Modern minimalist editorial illustration, clean lighting"
-                className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-colors"
-              />
-            </label>
-
-            <label className="flex items-center gap-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 px-3.5 py-2.5 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={autoGenerateEnabled}
-                onChange={(e) => setAutoGenerateEnabled(e.target.checked)}
-                className="h-4 w-4 rounded border-zinc-300 dark:border-zinc-700 accent-blue-600"
-              />
-              <span>
-                Aktifkan Auto-Generate Terjadwal (maks. {DAILY_IMAGE_LIMIT} gambar/hari: 08.00, 11.00, 14.00, 17.00, 20.00 WIB)
-              </span>
-            </label>
-          </div>
-
-          <div className="flex flex-wrap gap-2.5 pt-1">
-            <button
-              type="submit"
-              disabled={loading}
-              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 text-xs font-semibold transition-colors disabled:opacity-50"
-            >
-              <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
-                <polyline points="17 21 17 13 7 13 7 21" />
-                <polyline points="7 3 7 8 15 8" />
-              </svg>
-              Simpan Pengaturan
-            </button>
-            <button
-              type="button"
-              onClick={handleGenerateImage}
-              disabled={loading}
-              className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-zinc-950 px-4 py-2 text-xs font-semibold transition-colors disabled:opacity-50"
-            >
-              <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z" />
-              </svg>
-              {loading ? 'Memproses...' : 'Generate Gambar Sekarang'}
-            </button>
-          </div>
-        </form>
-
-        {/* 2. Koneksi & Auto-Post Instagram */}
+        {/* 1. Koneksi Instagram Bisnis */}
         <section className="bg-white dark:bg-[#111113] border border-zinc-200 dark:border-zinc-800/90 rounded-xl p-6 space-y-4">
           <div>
             <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
-              2. Koneksi Instagram Bisnis
+              1. Koneksi Instagram Bisnis
             </h2>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
               Hubungkan Meta Access Token untuk memposting poster langsung ke akun Instagram Bisnis Anda.
@@ -944,6 +843,131 @@ export default function HomePage() {
           </div>
         </section>
 
+        {/* 2. Pengaturan Visual Gambar */}
+        <form
+          onSubmit={handleSaveConfig}
+          className="bg-white dark:bg-[#111113] border border-zinc-200 dark:border-zinc-800/90 rounded-xl p-6 space-y-5"
+        >
+          <div>
+            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
+              2. Pengaturan Visual Gambar
+            </h2>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+              Tentukan objek utama, arahan gaya visual, dan jadwal otomatis harian.
+            </p>
+          </div>
+
+          <div className="space-y-4">
+            <label className="block space-y-1.5 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-zinc-800 dark:text-zinc-200 text-xs">
+                  Topik / Objek Gambar
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setContentTopic((prev) => pickDifferent(TOPIC_PRESETS, prev))}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
+                >
+                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22" />
+                    <path d="m18 2 4 4-4 4" />
+                    <path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2" />
+                    <path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8" />
+                    <path d="m18 14 4 4-4 4" />
+                  </svg>
+                  Acak Topik
+                </button>
+              </div>
+              <input
+                type="text"
+                value={contentTopic}
+                onChange={(e) => setContentTopic(e.target.value)}
+                placeholder="Contoh: Tips bisnis digital dan pemasaran online"
+                className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-colors"
+              />
+            </label>
+
+            <label className="block space-y-1.5 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-zinc-800 dark:text-zinc-200 text-xs">
+                  Gaya Visual (Style Prompt)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setImageStyle((prev) => pickDifferent(STYLE_PRESETS, prev))}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
+                >
+                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M12 3a9 9 0 0 0 0 18c1.1 0 2-.9 2-2v-.5c0-.5.2-1 .6-1.4.4-.4.9-.6 1.4-.6h2c2.2 0 4-1.8 4-4 0-5-4.5-9.5-10-9.5Z" />
+                    <circle cx="8" cy="10" r="1" />
+                    <circle cx="12" cy="7.5" r="1" />
+                    <circle cx="16.5" cy="10" r="1" />
+                  </svg>
+                  Acak Gaya
+                </button>
+              </div>
+              <input
+                type="text"
+                value={imageStyle}
+                onChange={(e) => setImageStyle(e.target.value)}
+                placeholder="Contoh: Modern minimalist editorial illustration, clean lighting"
+                className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-colors"
+              />
+            </label>
+
+            <label className="block space-y-1.5 text-sm">
+              <span className="font-medium text-zinc-800 dark:text-zinc-200 text-xs">
+                Google Gemini API Key (Opsional — untuk caption AI otomatis)
+              </span>
+              <input
+                type="password"
+                value={geminiKey}
+                onChange={(e) => setGeminiKey(e.target.value)}
+                placeholder="AIza... (kosongkan jika pakai caption otomatis bawaan)"
+                className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-colors"
+              />
+            </label>
+
+            <label className="flex items-center gap-2.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 px-3.5 py-2.5 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoGenerateEnabled}
+                onChange={(e) => setAutoGenerateEnabled(e.target.checked)}
+                className="h-4 w-4 rounded border-zinc-300 dark:border-zinc-700 accent-blue-600"
+              />
+              <span>
+                Aktifkan Auto-Generate Terjadwal (maks. {DAILY_IMAGE_LIMIT} gambar/hari: 08.00, 11.00, 14.00, 17.00, 20.00 WIB)
+              </span>
+            </label>
+          </div>
+
+          <div className="flex flex-wrap gap-2.5 pt-1">
+            <button
+              type="submit"
+              disabled={loading}
+              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 text-xs font-semibold transition-colors disabled:opacity-50"
+            >
+              <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+                <polyline points="17 21 17 13 7 13 7 21" />
+                <polyline points="7 3 7 8 15 8" />
+              </svg>
+              Simpan Pengaturan
+            </button>
+            <button
+              type="button"
+              onClick={handleGenerateImage}
+              disabled={loading}
+              className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-zinc-950 px-4 py-2 text-xs font-semibold transition-colors disabled:opacity-50"
+            >
+              <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z" />
+              </svg>
+              {loading ? 'Memproses...' : 'Generate Gambar Sekarang'}
+            </button>
+          </div>
+        </form>
+
         {/* Hasil Generate Terbaru */}
         {latestPreview && (
           <section className="bg-white dark:bg-[#111113] border border-zinc-200 dark:border-zinc-800/90 rounded-xl p-6 space-y-4">
@@ -967,13 +991,20 @@ export default function HomePage() {
               <div className="flex flex-col justify-between gap-4 flex-1">
                 <div className="space-y-1.5">
                   <p className="text-xs font-medium text-zinc-500 dark:text-zinc-400 tabular-nums">
-                    {latestPreview.date}
+                    {latestPreview.date}{latestPreview.city ? ` · ${latestPreview.city}` : ''}
                   </p>
-                  <p className="text-sm text-zinc-700 dark:text-zinc-200 leading-relaxed">
-                    {latestPreview.prompt}
+                  <p className="text-sm text-zinc-700 dark:text-zinc-200 leading-relaxed whitespace-pre-line">
+                    {latestPreview.caption}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(latestPreview.caption, 'Caption')}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-zinc-50 dark:hover:bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 transition-colors"
+                  >
+                    Copy Caption
+                  </button>
                   {latestPreview.imageUrl && (
                     <button
                       type="button"
@@ -990,7 +1021,7 @@ export default function HomePage() {
                   {latestPreview.imageUrl && (
                     <button
                       type="button"
-                      onClick={() => handlePublishToIg(latestPreview.imageUrl!)}
+                      onClick={() => handlePublishToIg(latestPreview.imageUrl!, undefined, latestPreview.caption)}
                       disabled={loading}
                       className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-zinc-950 px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50"
                     >
@@ -1063,13 +1094,13 @@ export default function HomePage() {
                       )}
                     </div>
                     <p className="text-xs text-zinc-700 dark:text-zinc-300 line-clamp-2 leading-relaxed">
-                      {img.image_prompt}
+                      {img.caption && img.caption !== '-' ? img.caption : img.image_prompt}
                     </p>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5 pt-1">
                     <button
                       type="button"
-                      onClick={() => handlePublishToIg(img.image_url!, img.id)}
+                      onClick={() => handlePublishToIg(img.image_url!, img.id, img.caption)}
                       disabled={loading}
                       className="col-span-2 rounded-md bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 py-1.5 text-[11px] font-semibold text-white dark:text-zinc-950 transition-colors disabled:opacity-50"
                     >
