@@ -63,7 +63,6 @@ export default function HomePage() {
   const [statusKind, setStatusKind] = useState<'ok' | 'info' | 'err'>('info');
   const [loading, setLoading] = useState(false);
   const [uploadingSpeaker, setUploadingSpeaker] = useState(false);
-  const [autoRemoveBg, setAutoRemoveBg] = useState(true);
   const [speakerUploadNote, setSpeakerUploadNote] = useState('');
   const [autoSaveState, setAutoSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const configLoadedRef = useRef(false);
@@ -353,28 +352,22 @@ export default function HomePage() {
     setUploadingSpeaker(true);
     setSpeakerUploadNote('Memproses foto...');
     notify(
-      autoRemoveBg
-        ? 'AI sedang memotong background foto (pemakaian pertama mengunduh model sebentar)...'
-        : 'Mengunggah & merapikan foto narasumber...',
+      'AI sedang memisahkan objek orang dan background foto (pemakaian pertama mengunduh model sebentar)...',
       'info'
     );
     try {
-      let uploadBlob: Blob = file;
-      let fileName = file.name;
-      let aiUsed = false;
-
-      if (autoRemoveBg) {
-        const { blob, skippedAi } = await removePhotoBackgroundClient(file, (label) => {
-          setSpeakerUploadNote(label);
-        });
-        uploadBlob = blob;
-        fileName = `${file.name.replace(/\.[^.]+$/, '')}-cutout.png`;
-        aiUsed = !skippedAi;
-      }
+      const { blob: cutoutBlob, skippedAi } = await removePhotoBackgroundClient(file, (label) => {
+        setSpeakerUploadNote(label);
+      });
+      const fileName = `${file.name.replace(/\.[^.]+$/, '')}-cutout.png`;
+      const aiUsed = !skippedAi;
 
       setSpeakerUploadNote('Merapikan tepi foto & mengunggah...');
       const formData = new FormData();
-      formData.append('file', uploadBlob, fileName);
+      formData.append('file', cutoutBlob, fileName);
+      if (aiUsed) {
+        formData.append('original', file, file.name);
+      }
       const headers: Record<string, string> = {};
       if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
 
@@ -388,10 +381,20 @@ export default function HomePage() {
         notify(data.error || 'Gagal mengunggah foto narasumber.', 'err');
         return;
       }
-      const updatedMeta: PosterMeta = { ...posterMeta, foto_narasumber: data.url };
+
+      const nextBgUrl = data.backgroundUrl || '';
+      const updatedMeta: PosterMeta = {
+        ...posterMeta,
+        foto_narasumber: data.url,
+        foto_background_asli: nextBgUrl,
+        background_mode:
+          posterMeta.background_mode === 'photo' && !nextBgUrl
+            ? 'ai'
+            : (posterMeta.background_mode || 'ai'),
+      };
       setPosterMeta(updatedMeta);
 
-      // Persist immediately so a quick refresh never loses the uploaded speaker cutout
+      // Persist immediately so a quick refresh never loses the uploaded speaker cutout & original backdrop
       const savePayload = {
         content_topic: contentTopic,
         image_style: imageStyle,
@@ -412,8 +415,8 @@ export default function HomePage() {
       }
 
       notify(
-        aiUsed
-          ? 'Background berhasil dipotong rapi oleh AI dan langsung tersimpan otomatis.'
+        nextBgUrl
+          ? 'Foto orang & background aslinya berhasil dipisah dan tersimpan otomatis. Pilih Background AI atau Foto Asli (Bokeh) di bawah.'
           : 'Foto narasumber diperbarui dan langsung tersimpan otomatis.',
         'ok'
       );
@@ -1147,15 +1150,23 @@ export default function HomePage() {
                     target="_blank"
                     rel="noopener noreferrer"
                     title="Klik untuk melihat foto ukuran penuh"
-                    className="mx-auto sm:mx-0 w-44 sm:w-52 aspect-[4/5] rounded-xl border border-sky-200/80 dark:border-zinc-700 bg-gradient-to-b from-sky-50 to-blue-100/70 dark:from-zinc-800 dark:to-zinc-900 overflow-hidden flex items-end justify-center shrink-0 pt-2 hover:border-blue-400 dark:hover:border-blue-500 transition-colors cursor-zoom-in"
+                    className="relative mx-auto sm:mx-0 w-44 sm:w-52 aspect-[4/5] rounded-xl border border-sky-200/80 dark:border-zinc-700 bg-gradient-to-b from-sky-50 to-blue-100/70 dark:from-zinc-800 dark:to-zinc-900 overflow-hidden flex items-end justify-center shrink-0 pt-2 hover:border-blue-400 dark:hover:border-blue-500 transition-colors cursor-zoom-in"
                   >
+                    {posterMeta.background_mode === 'photo' && posterMeta.foto_background_asli && (
+                      <img
+                        src={posterMeta.foto_background_asli}
+                        alt=""
+                        aria-hidden="true"
+                        className="absolute inset-0 h-full w-full object-cover blur-[3px] scale-105 opacity-95"
+                      />
+                    )}
                     <img
                       src={posterMeta.foto_narasumber || '/speaker-default.png'}
                       alt="Foto narasumber"
-                      className="max-h-full max-w-full object-contain"
+                      className="relative z-10 max-h-full max-w-full object-contain drop-shadow-[0_6px_12px_rgba(11,37,84,0.28)]"
                     />
                   </a>
-                  <div className="flex-1 space-y-2">
+                  <div className="flex-1 space-y-3">
                     <label className="block space-y-1 text-xs">
                       <span className="font-medium text-zinc-700 dark:text-zinc-300">
                         Narasumber Tunggal (Nama | Jabatan)
@@ -1168,8 +1179,8 @@ export default function HomePage() {
                         className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-xs"
                       />
                     </label>
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <label className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-[0.98] px-2.5 py-1 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 cursor-pointer transition-all">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-[0.98] px-2.5 py-1.5 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 cursor-pointer transition-all">
                         <input
                           type="file"
                           accept="image/png,image/webp,image/jpeg"
@@ -1182,22 +1193,53 @@ export default function HomePage() {
                       {posterMeta.foto_narasumber && (
                         <button
                           type="button"
-                          onClick={() => setPosterMeta({ ...posterMeta, foto_narasumber: '' })}
-                          className="rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-[0.98] px-2.5 py-1 text-[11px] font-medium text-zinc-600 dark:text-zinc-300 transition-all"
+                          onClick={() =>
+                            setPosterMeta({
+                              ...posterMeta,
+                              foto_narasumber: '',
+                              foto_background_asli: '',
+                              background_mode: 'ai',
+                            })
+                          }
+                          className="rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-[0.98] px-2.5 py-1.5 text-[11px] font-medium text-zinc-600 dark:text-zinc-300 transition-all"
                         >
                           Pakai Foto Bawaan
                         </button>
                       )}
-                      <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-600 dark:text-zinc-400 cursor-pointer select-none">
-                        <input
-                          type="checkbox"
-                          checked={autoRemoveBg}
-                          onChange={(e) => setAutoRemoveBg(e.target.checked)}
-                          disabled={uploadingSpeaker}
-                          className="h-3.5 w-3.5 rounded border-zinc-300 dark:border-zinc-700 accent-blue-600"
-                        />
-                        <span>Hapus background otomatis (AI)</span>
-                      </label>
+                    </div>
+                    <div className="space-y-1.5">
+                      <span className="block text-[11px] font-medium text-zinc-700 dark:text-zinc-300">
+                        Background Poster
+                      </span>
+                      <div className="inline-grid grid-cols-2 rounded-lg bg-zinc-100 dark:bg-zinc-950 p-1 border border-zinc-200 dark:border-zinc-800">
+                        <button
+                          type="button"
+                          onClick={() => setPosterMeta({ ...posterMeta, background_mode: 'ai' })}
+                          className={`rounded-md px-3 py-1 text-[11px] font-semibold transition-colors ${
+                            (posterMeta.background_mode || 'ai') === 'ai'
+                              ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                              : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
+                          }`}
+                        >
+                          Background AI
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPosterMeta({ ...posterMeta, background_mode: 'photo' })}
+                          className={`rounded-md px-3 py-1 text-[11px] font-semibold transition-colors ${
+                            posterMeta.background_mode === 'photo'
+                              ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                              : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
+                          }`}
+                        >
+                          Foto Asli (Bokeh)
+                        </button>
+                      </div>
+                      {posterMeta.background_mode === 'photo' && !posterMeta.foto_background_asli && (
+                        <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                          Upload foto biasa yang masih punya latar agar background aslinya bisa dijadikan bokeh.
+                        </p>
+                      )}
                     </div>
                     {uploadingSpeaker && speakerUploadNote && (
                       <p className="text-[11px] font-medium text-blue-600 dark:text-blue-400">

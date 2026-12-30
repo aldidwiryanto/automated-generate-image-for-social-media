@@ -7,6 +7,8 @@ export interface PosterMeta {
   narasumber_1: string;
   narasumber_2?: string;
   foto_narasumber?: string;
+  foto_background_asli?: string;
+  background_mode?: 'ai' | 'photo';
   tanggal: string;
   jam: string;
   lokasi: string;
@@ -24,6 +26,8 @@ export const DEFAULT_POSTER_META: PosterMeta = {
   subjudul: 'Pelatihan Digital Marketing & Konten Promosi',
   narasumber_1: 'Aldi Dwi Ryanto | Pemateri Pelatihan',
   foto_narasumber: '',
+  foto_background_asli: '',
+  background_mode: 'ai',
   tanggal: '15 Januari 2027',
   jam: '09.00 WIB - Selesai',
   lokasi: 'Auditorium & Live Zoom',

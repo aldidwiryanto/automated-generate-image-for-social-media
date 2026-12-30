@@ -304,6 +304,46 @@ ${frameMarkup(variant)}
 `;
 }
 
+export async function loadOriginalPhotoBackdrop(url?: string): Promise<Buffer | null> {
+  const trimmed = (url || '').trim();
+  if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) return null;
+  try {
+    const res = await fetch(trimmed);
+    if (!res.ok) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    return buf.length > 0 ? buf : null;
+  } catch {
+    return null;
+  }
+}
+
+function buildPhotoBackdropWashSvg(): string {
+  return `
+<svg width="1080" height="1350" viewBox="0 0 1080 1350" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="photoTopWash" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f2f7ff" stop-opacity="0.95" />
+      <stop offset="52%" stop-color="#edf4ff" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#edf4ff" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="photoBottomWash" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#e8f1ff" stop-opacity="0" />
+      <stop offset="34%" stop-color="#e8f1ff" stop-opacity="0.86" />
+      <stop offset="100%" stop-color="#dfecff" stop-opacity="0.98" />
+    </linearGradient>
+    <radialGradient id="photoCenterLift" cx="50%" cy="46%" r="44%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <rect x="0" y="0" width="1080" height="330" fill="url(#photoTopWash)" />
+  <rect x="0" y="180" width="1080" height="780" fill="url(#photoCenterLift)" />
+  <rect x="0" y="760" width="1080" height="590" fill="url(#photoBottomWash)" />
+</svg>
+`;
+}
+
 let lastFrameVariant: FrameVariant | null = null;
 
 function pickFrameVariant(): FrameVariant {
@@ -319,10 +359,12 @@ export async function renderPosterOverlay({
   backgroundBuffer,
   meta,
   frameVariant,
+  isPhotoBackdrop = false,
 }: {
   backgroundBuffer: Buffer;
   meta: PosterMeta;
   frameVariant?: FrameVariant;
+  isPhotoBackdrop?: boolean;
 }): Promise<{ buffer: Buffer; mimeType: string; frameVariant: FrameVariant }> {
   const activeFrame = frameVariant ?? pickFrameVariant();
   const [speakerRaw, fonts] = await Promise.all([
@@ -337,12 +379,20 @@ export async function renderPosterOverlay({
   const speakerTop = Math.max(236, speakerBottom - spkH);
   const speakerLeft = Math.round((1080 - spkW) / 2);
 
-  const studioOverlayPng = await sharp(Buffer.from(buildStudioBackdropSvg(activeFrame)))
-    .png()
-    .toBuffer();
+  const overlaySvg = isPhotoBackdrop
+    ? buildPhotoBackdropWashSvg()
+    : buildStudioBackdropSvg(activeFrame);
+  const studioOverlayPng = await sharp(Buffer.from(overlaySvg)).png().toBuffer();
 
-  const compositedStage = await sharp(backgroundBuffer)
-    .resize(1080, 1350, { fit: 'cover', position: 'center' })
+  let basePipeline = sharp(backgroundBuffer)
+    .rotate()
+    .resize(1080, 1350, { fit: 'cover', position: 'center' });
+
+  if (isPhotoBackdrop) {
+    basePipeline = basePipeline.blur(8).modulate({ saturation: 0.96, brightness: 1.02 });
+  }
+
+  const compositedStage = await basePipeline
     .composite([
       { input: studioOverlayPng, top: 0, left: 0 },
       { input: shadowPng, top: speakerTop - 36 + 14, left: speakerLeft - 36 + 6 },

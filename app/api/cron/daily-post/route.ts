@@ -5,6 +5,7 @@ import {
   DEFAULT_POSTER_META,
   LEGACY_DEFAULT_SPEAKER_1,
   type PosterMeta,
+  loadOriginalPhotoBackdrop,
   renderPosterOverlay,
 } from '@/lib/posterTemplate';
 import { STYLE_PRESETS, TOPIC_PRESETS, pickDifferent } from '@/lib/presets';
@@ -129,14 +130,26 @@ export async function GET(request: Request) {
           )
         : Promise.resolve(buildSmartCaption({ topic, city }));
 
-      const [bgGenerated, caption] = await Promise.all([
-        generateImage({ topic, style, city }),
-        captionPromise,
-      ]);
+      const wantPhotoBg =
+        posterMeta.background_mode === 'photo' && Boolean(posterMeta.foto_background_asli);
+
+      const bgPromise = wantPhotoBg
+        ? loadOriginalPhotoBackdrop(posterMeta.foto_background_asli).then(async (buf) => {
+            if (buf) return { buffer: buf, isPhotoBackdrop: true };
+            const aiBg = await generateImage({ topic, style, city });
+            return { buffer: aiBg.buffer, isPhotoBackdrop: false };
+          })
+        : generateImage({ topic, style, city }).then((aiBg) => ({
+            buffer: aiBg.buffer,
+            isPhotoBackdrop: false,
+          }));
+
+      const [bgResolved, caption] = await Promise.all([bgPromise, captionPromise]);
 
       const finalPoster = await renderPosterOverlay({
-        backgroundBuffer: bgGenerated.buffer,
+        backgroundBuffer: bgResolved.buffer,
         meta: posterMeta,
+        isPhotoBackdrop: bgResolved.isPhotoBackdrop,
       });
 
       const filePath = `${config.user_id}/daily-poster-${today}-${Date.now()}.jpg`;
