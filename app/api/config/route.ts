@@ -23,15 +23,42 @@ export async function POST(request: Request) {
   const body = await request.json();
   const supabase = getSupabaseAdmin();
 
+  const { data: existing } = await supabase
+    .from('user_configs')
+    .select('*')
+    .eq('user_id', user.id)
+    .maybeSingle();
+
   const payload = {
     user_id: user.id,
-    meta_access_token: String(body.meta_access_token || '').trim(),
-    ig_user_id: String(body.ig_user_id || '').trim(),
-    gemini_api_key: String(body.gemini_api_key || '').trim(),
-    content_topic: String(body.content_topic || 'Tips bisnis digital dan pemasaran online').trim(),
-    image_style: String(body.image_style || 'Modern minimalist editorial illustration, clean lighting').trim(),
-    cities: String(body.cities || 'Mataram, Mamuju, Denpasar, Makassar, Surabaya').trim(),
-    auto_post_enabled: Boolean(body.auto_post_enabled ?? true),
+    meta_access_token:
+      body.meta_access_token !== undefined
+        ? String(body.meta_access_token).trim()
+        : existing?.meta_access_token || '',
+    ig_user_id:
+      body.ig_user_id !== undefined
+        ? String(body.ig_user_id).trim()
+        : existing?.ig_user_id || '',
+    gemini_api_key:
+      body.gemini_api_key !== undefined
+        ? String(body.gemini_api_key).trim()
+        : existing?.gemini_api_key || '',
+    content_topic:
+      body.content_topic !== undefined
+        ? String(body.content_topic).trim()
+        : existing?.content_topic || 'Poster pelatihan digital marketing untuk pemula dan UMKM',
+    image_style:
+      body.image_style !== undefined
+        ? String(body.image_style).trim()
+        : existing?.image_style || 'Modern corporate training poster aesthetic, clean geometric layout, bold blue and white palette',
+    cities:
+      body.cities !== undefined
+        ? String(body.cities).trim()
+        : existing?.cities || 'Mataram, Mamuju, Denpasar, Makassar, Surabaya',
+    auto_post_enabled:
+      body.auto_post_enabled !== undefined
+        ? Boolean(body.auto_post_enabled)
+        : Boolean(existing?.auto_post_enabled ?? true),
     updated_at: new Date().toISOString(),
   };
 

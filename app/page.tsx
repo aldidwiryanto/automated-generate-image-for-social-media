@@ -41,6 +41,11 @@ export default function HomePage() {
   const [contentTopic, setContentTopic] = useState(TOPIC_PRESETS[0]);
   const [imageStyle, setImageStyle] = useState(STYLE_PRESETS[0]);
   const [autoGenerateEnabled, setAutoGenerateEnabled] = useState(true);
+  const [metaToken, setMetaToken] = useState('');
+  const [igUserId, setIgUserId] = useState('');
+  const [igCaption, setIgCaption] = useState(
+    'Informasi pelatihan & workshop terbaru untuk meningkatkan skill digital Anda. Daftar sekarang! #Pelatihan #Workshop #DigitalMarketing'
+  );
   const [statusMsg, setStatusMsg] = useState('');
   const [statusKind, setStatusKind] = useState<'ok' | 'info' | 'err'>('info');
   const [loading, setLoading] = useState(false);
@@ -147,6 +152,8 @@ export default function HomePage() {
       if (config) {
         if (config.content_topic) setContentTopic(config.content_topic);
         if (config.image_style) setImageStyle(config.image_style);
+        if (config.meta_access_token) setMetaToken(config.meta_access_token);
+        if (config.ig_user_id) setIgUserId(config.ig_user_id);
         setAutoGenerateEnabled(Boolean(config.auto_post_enabled));
       }
     }
@@ -297,6 +304,107 @@ export default function HomePage() {
         prompt: data.imagePrompt,
       });
       notify('Gambar berhasil dibuat!', 'ok');
+      await loadData();
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleSaveIgConfig() {
+    setLoading(true);
+    setStatusMsg('');
+    try {
+      const res = await fetch('/api/config', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          meta_access_token: metaToken,
+          ig_user_id: igUserId,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        notify('Koneksi Instagram berhasil disimpan.', 'ok');
+      } else {
+        notify(data.error || 'Gagal menyimpan koneksi Instagram.', 'err');
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleDetectIg() {
+    if (!metaToken.trim()) {
+      notify('Tempel Meta Access Token terlebih dahulu.', 'info');
+      return;
+    }
+    setLoading(true);
+    notify('Mencari Instagram Business Account ID...', 'info');
+    try {
+      const res = await fetch('/api/detect-ig', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ meta_access_token: metaToken }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        notify(`Deteksi gagal: ${data.error}`, 'err');
+        return;
+      }
+      const first = data.accounts[0];
+      setIgUserId(first.igUserId);
+      notify(
+        `Ditemukan: ${first.igUserId}${first.username ? ` (@${first.username})` : ''} dari Page "${first.pageName}". Klik Simpan Koneksi.`,
+        'ok'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleTestIg() {
+    if (!metaToken.trim() || !igUserId.trim()) {
+      notify('Meta Access Token dan Instagram Business ID wajib diisi.', 'info');
+      return;
+    }
+    setLoading(true);
+    notify('Menguji koneksi Instagram...', 'info');
+    try {
+      const res = await fetch('/api/test-connection', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ meta_access_token: metaToken, ig_user_id: igUserId }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        notify(`Terhubung ke Instagram @${data.username || data.id}!`, 'ok');
+      } else {
+        notify(`Koneksi gagal: ${data.error}`, 'err');
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handlePublishToIg(imageUrl: string, logId?: string) {
+    setLoading(true);
+    notify('Memposting gambar ke Instagram...', 'info');
+    try {
+      const res = await fetch('/api/publish-image', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          imageUrl,
+          caption: igCaption,
+          logId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        notify(`Gagal posting ke IG: ${data.error}`, 'err');
+        return;
+      }
+      notify('Berhasil diposting ke Instagram!', 'ok');
       await loadData();
     } finally {
       setLoading(false);
@@ -759,6 +867,83 @@ export default function HomePage() {
           </div>
         </form>
 
+        {/* 2. Koneksi & Auto-Post Instagram */}
+        <section className="bg-white dark:bg-[#111113] border border-zinc-200 dark:border-zinc-800/90 rounded-xl p-6 space-y-4">
+          <div>
+            <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
+              2. Koneksi Instagram Bisnis
+            </h2>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+              Hubungkan Meta Access Token untuk memposting poster langsung ke akun Instagram Bisnis Anda.
+            </p>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block space-y-1.5 text-sm sm:col-span-2">
+              <span className="font-medium text-zinc-800 dark:text-zinc-200 text-xs">
+                Meta Developers Access Token
+              </span>
+              <input
+                type="password"
+                value={metaToken}
+                onChange={(e) => setMetaToken(e.target.value)}
+                placeholder="EAA..."
+                className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-colors"
+              />
+            </label>
+            <label className="block space-y-1.5 text-sm sm:col-span-2">
+              <div className="flex items-center justify-between">
+                <span className="font-medium text-zinc-800 dark:text-zinc-200 text-xs">
+                  Instagram Business Account ID
+                </span>
+                <button
+                  type="button"
+                  onClick={handleDetectIg}
+                  disabled={loading}
+                  className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50"
+                >
+                  Ambil Otomatis
+                </button>
+              </div>
+              <input
+                type="text"
+                value={igUserId}
+                onChange={(e) => setIgUserId(e.target.value)}
+                placeholder="17841400..."
+                className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-colors"
+              />
+            </label>
+            <label className="block space-y-1.5 text-sm sm:col-span-2">
+              <span className="font-medium text-zinc-800 dark:text-zinc-200 text-xs">
+                Caption Default (Saat Post ke Instagram)
+              </span>
+              <textarea
+                rows={2}
+                value={igCaption}
+                onChange={(e) => setIgCaption(e.target.value)}
+                className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3.5 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-colors resize-none"
+              />
+            </label>
+          </div>
+          <div className="flex flex-wrap gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={handleSaveIgConfig}
+              disabled={loading}
+              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 text-xs font-semibold transition-colors disabled:opacity-50"
+            >
+              Simpan Koneksi
+            </button>
+            <button
+              type="button"
+              onClick={handleTestIg}
+              disabled={loading}
+              className="inline-flex items-center gap-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-zinc-50 dark:hover:bg-zinc-800 px-4 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-200 transition-colors disabled:opacity-50"
+            >
+              Test Koneksi Meta
+            </button>
+          </div>
+        </section>
+
         {/* Hasil Generate Terbaru */}
         {latestPreview && (
           <section className="bg-white dark:bg-[#111113] border border-zinc-200 dark:border-zinc-800/90 rounded-xl p-6 space-y-4">
@@ -802,6 +987,16 @@ export default function HomePage() {
                       Copy URL Gambar
                     </button>
                   )}
+                  {latestPreview.imageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => handlePublishToIg(latestPreview.imageUrl!)}
+                      disabled={loading}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-zinc-950 px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50"
+                    >
+                      Post ke Instagram
+                    </button>
+                  )}
                   <a
                     href={latestPreview.imageUrl || latestPreview.imageDataUrl}
                     download={`generated-${latestPreview.date}.jpg`}
@@ -827,7 +1022,7 @@ export default function HomePage() {
           <div className="flex items-end justify-between gap-2">
             <div>
               <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
-                2. Galeri &amp; Riwayat Gambar
+                3. Galeri &amp; Riwayat Gambar
               </h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
                 Riwayat gambar 1:1 yang siap disalin tautannya atau digunakan di sistem auto-post.
@@ -857,14 +1052,31 @@ export default function HomePage() {
                     className="w-full aspect-square rounded-lg object-cover border border-zinc-100 dark:border-zinc-800"
                   />
                   <div className="space-y-1 flex-1 px-0.5">
-                    <p className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 tabular-nums">
-                      {img.post_date}
-                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 tabular-nums">
+                        {img.post_date}
+                      </p>
+                      {img.status === 'published' && (
+                        <span className="rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-900/60 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+                          Terpost
+                        </span>
+                      )}
+                    </div>
                     <p className="text-xs text-zinc-700 dark:text-zinc-300 line-clamp-2 leading-relaxed">
                       {img.image_prompt}
                     </p>
                   </div>
-                  <div className="grid grid-cols-3 gap-1.5 pt-1">
+                  <div className="grid grid-cols-2 gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handlePublishToIg(img.image_url!, img.id)}
+                      disabled={loading}
+                      className="col-span-2 rounded-md bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 py-1.5 text-[11px] font-semibold text-white dark:text-zinc-950 transition-colors disabled:opacity-50"
+                    >
+                      Post ke Instagram
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
                     <button
                       type="button"
                       onClick={() => handleCopy(img.image_url!, 'URL gambar')}
