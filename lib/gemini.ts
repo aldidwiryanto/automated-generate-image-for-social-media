@@ -71,7 +71,7 @@ export async function generateImage({
 }): Promise<{ buffer: Buffer; mimeType: string; prompt: string }> {
   const locationHint =
     city && city.toLowerCase() !== 'indonesia' ? `inspired by modern architecture in ${city} Indonesia, ` : '';
-  const imagePrompt = `Abstract vertical 4:5 official training poster background texture, ${locationHint}${style}, airy ice blue and crisp white studio backdrop with subtle layered fluid geometric waves, soft architectural light beams, subtle warm gold accent line, clean bright open center and top space, pure abstract graphic backdrop only, strictly NO people, NO person, NO human, NO face, NO portrait, NO silhouette, NO characters, NO text, NO letters, NO words, NO numbers, NO QR code, NO logos, NO watermark`;
+  const imagePrompt = `Full-bleed edge-to-edge abstract background wallpaper texture, ${locationHint}${style}, airy ice blue and crisp white flowing silk waves, soft atmospheric studio light beams, subtle warm gold light streak, seamless edge-to-edge gradient, strictly NO border, NO frame, NO white margin, NO paper mockup, NO people, NO person, NO human, NO face, NO portrait, NO silhouette, NO characters, NO text, NO letters, NO words, NO numbers, NO QR code, NO logos, NO watermark`;
   const seed = Math.floor(Math.random() * 1_000_000);
   const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(imagePrompt)}?width=1080&height=1350&nologo=true&seed=${seed}`;
 

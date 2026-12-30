@@ -156,17 +156,14 @@ async function buildSpeakerAndShadow(speakerInput: Buffer): Promise<{
 }
 
 export const FRAME_VARIANTS = [
-  'circle',
-  'arch',
-  'diamond',
-  'hexagon',
-  'orbit',
-  'cards',
-  'squircle',
-  'sunburst',
-  'trio',
-  'halo',
-  'minimal',
+  'waves',
+  'ribbons',
+  'dotgrid',
+  'contours',
+  'lightbeams',
+  'editorial',
+  'curves',
+  'diagonals',
 ] as const;
 
 export type FrameVariant = (typeof FRAME_VARIANTS)[number];
@@ -176,106 +173,89 @@ const LINE = '#1d56a8';
 
 function frameMarkup(variant: FrameVariant): string {
   switch (variant) {
-    case 'arch':
+    case 'waves':
       return `
-  <path d="M 282 960 L 282 522 A 258 258 0 0 1 798 522 L 798 960" fill="none" stroke="${LINE}" stroke-opacity="0.1" stroke-width="1.5" stroke-dasharray="6 8" />
-  <path d="M 318 960 L 318 522 A 222 222 0 0 1 762 522 L 762 960 Z" fill="url(#archFill)" stroke="${LINE}" stroke-opacity="0.18" stroke-width="2" />
-  <path d="M 318 522 A 222 222 0 0 1 762 522" fill="none" stroke="${ACCENT}" stroke-opacity="0.6" stroke-width="3" stroke-linecap="round" />
-  <circle cx="318" cy="522" r="5" fill="${ACCENT}" fill-opacity="0.9" />
-  <circle cx="762" cy="522" r="5" fill="${ACCENT}" fill-opacity="0.9" />`;
+  <path d="M -40 430 C 210 340, 440 520, 720 420 C 890 360, 1000 390, 1120 350" fill="none" stroke="${LINE}" stroke-opacity="0.14" stroke-width="2.5" />
+  <path d="M -40 475 C 240 385, 470 565, 750 465 C 910 405, 1010 435, 1120 395" fill="none" stroke="${LINE}" stroke-opacity="0.1" stroke-width="1.8" />
+  <path d="M -40 520 C 270 430, 500 610, 780 510 C 930 450, 1020 480, 1120 440" fill="none" stroke="${ACCENT}" stroke-opacity="0.4" stroke-width="2" />
+  <path d="M -40 650 C 220 740, 520 570, 810 660 C 950 705, 1040 675, 1120 640" fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="3" />
+  <path d="M -40 700 C 250 790, 550 620, 840 710 C 970 750, 1050 725, 1120 690" fill="none" stroke="${LINE}" stroke-opacity="0.11" stroke-width="1.8" />`;
 
-    case 'diamond':
+    case 'ribbons':
       return `
-  <rect x="310" y="330" width="460" height="460" rx="64" fill="none" stroke="${LINE}" stroke-opacity="0.1" stroke-width="1.5" stroke-dasharray="6 8" transform="rotate(45 540 560)" />
-  <rect x="340" y="360" width="400" height="400" rx="52" fill="url(#archFill)" stroke="${LINE}" stroke-opacity="0.18" stroke-width="2" transform="rotate(45 540 560)" />
-  <circle cx="540" cy="262" r="6" fill="${ACCENT}" fill-opacity="0.9" />
-  <circle cx="240" cy="560" r="5" fill="${ACCENT}" fill-opacity="0.85" />
-  <circle cx="840" cy="560" r="5" fill="${ACCENT}" fill-opacity="0.85" />`;
+  <polygon points="-60,510 1140,290 1140,385 -60,605" fill="url(#ribbonLight)" />
+  <polygon points="-60,690 1140,470 1140,535 -60,755" fill="url(#ribbonBlue)" />
+  <line x1="-40" y1="510" x2="1120" y2="290" stroke="${LINE}" stroke-opacity="0.14" stroke-width="1.5" />
+  <line x1="-40" y1="755" x2="1120" y2="535" stroke="${ACCENT}" stroke-opacity="0.45" stroke-width="2" />`;
 
-    case 'hexagon':
+    case 'dotgrid': {
+      const dots: string[] = [];
+      for (let r = 0; r < 6; r++) {
+        for (let c = 0; c < 5; c++) {
+          const lx = 72 + c * 28;
+          const ly = 320 + r * 28;
+          dots.push(`<circle cx="${lx}" cy="${ly}" r="3.2" fill="${LINE}" fill-opacity="0.18" />`);
+          const rx = 896 + c * 28;
+          const ry = 620 + r * 28;
+          dots.push(`<circle cx="${rx}" cy="${ry}" r="3.2" fill="${LINE}" fill-opacity="0.18" />`);
+        }
+      }
       return `
-  <polygon points="540,238 808.5,393 808.5,703 540,858 271.5,703 271.5,393" fill="none" stroke="${LINE}" stroke-opacity="0.1" stroke-width="1.5" stroke-dasharray="6 8" stroke-linejoin="round" />
-  <polygon points="540,278 773.8,413 773.8,683 540,818 306.2,683 306.2,413" fill="url(#archFill)" stroke="${LINE}" stroke-opacity="0.18" stroke-width="2" stroke-linejoin="round" />
-  <polyline points="306.2,413 540,278 773.8,413" fill="none" stroke="${ACCENT}" stroke-opacity="0.6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
-  <circle cx="306.2" cy="413" r="5" fill="${ACCENT}" fill-opacity="0.9" />
-  <circle cx="540" cy="278" r="5" fill="${ACCENT}" fill-opacity="0.9" />
-  <circle cx="773.8" cy="413" r="5" fill="${ACCENT}" fill-opacity="0.9" />`;
-
-    case 'orbit':
-      return `
-  <ellipse cx="540" cy="540" rx="330" ry="118" fill="none" stroke="${LINE}" stroke-opacity="0.16" stroke-width="1.5" transform="rotate(-18 540 540)" />
-  <circle cx="540" cy="540" r="232" fill="url(#archFill)" stroke="${LINE}" stroke-opacity="0.16" stroke-width="2" />
-  <ellipse cx="540" cy="540" rx="330" ry="118" fill="none" stroke="${ACCENT}" stroke-opacity="0.55" stroke-width="2.5" transform="rotate(18 540 540)" />
-  <circle cx="853.8" cy="438" r="5" fill="${LINE}" fill-opacity="0.45" />
-  <circle cx="226.2" cy="438" r="6" fill="${ACCENT}" fill-opacity="0.9" />`;
-
-    case 'cards':
-      return `
-  <rect x="356" y="286" width="420" height="610" rx="40" fill="#dbeafe" fill-opacity="0.35" stroke="${LINE}" stroke-opacity="0.14" stroke-width="2" />
-  <rect x="330" y="310" width="420" height="610" rx="40" fill="url(#archFill)" stroke="${LINE}" stroke-opacity="0.2" stroke-width="2" />
-  <path d="M 330 400 L 330 350 A 40 40 0 0 1 370 310 L 420 310" fill="none" stroke="${ACCENT}" stroke-opacity="0.75" stroke-width="4" stroke-linecap="round" />
-  <path d="M 660 310 L 710 310 A 40 40 0 0 1 750 350 L 750 400" fill="none" stroke="${ACCENT}" stroke-opacity="0.75" stroke-width="4" stroke-linecap="round" />`;
-
-    case 'squircle':
-      return `
-  <rect x="262" y="270" width="556" height="560" rx="190" fill="none" stroke="${LINE}" stroke-opacity="0.1" stroke-width="1.5" stroke-dasharray="6 8" />
-  <rect x="296" y="304" width="488" height="500" rx="160" fill="url(#archFill)" stroke="${LINE}" stroke-opacity="0.18" stroke-width="2" />
-  <path d="M 456 304 L 624 304" fill="none" stroke="${ACCENT}" stroke-opacity="0.7" stroke-width="4" stroke-linecap="round" />
-  <circle cx="440" cy="304" r="4" fill="${ACCENT}" fill-opacity="0.9" />
-  <circle cx="640" cy="304" r="4" fill="${ACCENT}" fill-opacity="0.9" />`;
-
-    case 'sunburst': {
-      const rayCount = 28;
-      const rays = Array.from({ length: rayCount }, (_, i) => {
-        const angle = (i / rayCount) * Math.PI * 2;
-        const x1 = (540 + Math.cos(angle) * 262).toFixed(1);
-        const y1 = (530 + Math.sin(angle) * 262).toFixed(1);
-        const x2 = (540 + Math.cos(angle) * 430).toFixed(1);
-        const y2 = (530 + Math.sin(angle) * 430).toFixed(1);
-        const strong = i % 2 === 0;
-        return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${LINE}" stroke-opacity="${strong ? 0.12 : 0.06}" stroke-width="${strong ? 3 : 2}" stroke-linecap="round" />`;
-      }).join('\n  ');
-      return `
-  ${rays}
-  <circle cx="540" cy="530" r="240" fill="url(#archFill)" stroke="${LINE}" stroke-opacity="0.18" stroke-width="2" />
-  <circle cx="540" cy="530" r="252" fill="none" stroke="${ACCENT}" stroke-opacity="0.45" stroke-width="2" stroke-dasharray="2 10" stroke-linecap="round" />`;
+  ${dots.join('\n  ')}
+  <line x1="72" y1="504" x2="184" y2="504" stroke="${ACCENT}" stroke-opacity="0.65" stroke-width="3" stroke-linecap="round" />
+  <line x1="896" y1="600" x2="1008" y2="600" stroke="${ACCENT}" stroke-opacity="0.65" stroke-width="3" stroke-linecap="round" />`;
     }
 
-    case 'trio':
+    case 'contours':
       return `
-  <circle cx="392" cy="610" r="150" fill="#ffffff" fill-opacity="0.35" stroke="${LINE}" stroke-opacity="0.12" stroke-width="1.5" />
-  <circle cx="688" cy="610" r="150" fill="#ffffff" fill-opacity="0.35" stroke="${LINE}" stroke-opacity="0.12" stroke-width="1.5" />
-  <circle cx="540" cy="520" r="236" fill="url(#archFill)" stroke="${LINE}" stroke-opacity="0.18" stroke-width="2" />
-  <path d="M 335.6 402 A 236 236 0 0 1 744.4 402" fill="none" stroke="${ACCENT}" stroke-opacity="0.6" stroke-width="3" stroke-linecap="round" />
-  <circle cx="335.6" cy="402" r="5" fill="${ACCENT}" fill-opacity="0.9" />
-  <circle cx="744.4" cy="402" r="5" fill="${ACCENT}" fill-opacity="0.9" />`;
+  <path d="M -30 340 Q 260 250 540 350 T 1110 320" fill="none" stroke="${LINE}" stroke-opacity="0.12" stroke-width="1.8" />
+  <path d="M -30 410 Q 270 320 540 420 T 1110 390" fill="none" stroke="${LINE}" stroke-opacity="0.1" stroke-width="1.5" />
+  <path d="M -30 480 Q 280 390 540 490 T 1110 460" fill="none" stroke="#ffffff" stroke-opacity="0.45" stroke-width="2.5" />
+  <path d="M -30 550 Q 290 460 540 560 T 1110 530" fill="none" stroke="${LINE}" stroke-opacity="0.1" stroke-width="1.5" />
+  <path d="M -30 620 Q 300 530 540 630 T 1110 600" fill="none" stroke="${ACCENT}" stroke-opacity="0.42" stroke-width="2" />
+  <path d="M -30 690 Q 310 600 540 700 T 1110 670" fill="none" stroke="${LINE}" stroke-opacity="0.12" stroke-width="1.8" />
+  <path d="M -30 760 Q 320 670 540 770 T 1110 740" fill="none" stroke="#ffffff" stroke-opacity="0.45" stroke-width="2.2" />`;
 
-    case 'halo':
+    case 'lightbeams':
       return `
-  <circle cx="540" cy="540" r="262" fill="none" stroke="url(#haloRing)" stroke-width="30" />
-  <circle cx="540" cy="540" r="238" fill="url(#archFill)" stroke="#ffffff" stroke-opacity="0.7" stroke-width="2" />
-  <circle cx="258.1" cy="437.4" r="5" fill="${ACCENT}" fill-opacity="0.9" />
-  <circle cx="390" cy="280.2" r="4" fill="${ACCENT}" fill-opacity="0.8" />
-  <circle cx="690" cy="280.2" r="4" fill="${ACCENT}" fill-opacity="0.8" />
-  <circle cx="821.9" cy="437.4" r="5" fill="${ACCENT}" fill-opacity="0.9" />`;
+  <polygon points="160,180 370,180 610,960 330,960" fill="url(#beamSoft)" />
+  <polygon points="590,180 860,180 1050,960 760,960" fill="url(#beamSoft)" />
+  <line x1="88" y1="310" x2="88" y2="790" stroke="${LINE}" stroke-opacity="0.13" stroke-width="1.5" />
+  <line x1="992" y1="310" x2="992" y2="790" stroke="${LINE}" stroke-opacity="0.13" stroke-width="1.5" />
+  <line x1="88" y1="430" x2="88" y2="520" stroke="${ACCENT}" stroke-opacity="0.7" stroke-width="3" stroke-linecap="round" />
+  <line x1="992" y1="580" x2="992" y2="670" stroke="${ACCENT}" stroke-opacity="0.7" stroke-width="3" stroke-linecap="round" />`;
 
-    case 'minimal':
+    case 'editorial':
       return `
-  <line x1="168" y1="312" x2="168" y2="790" stroke="${LINE}" stroke-opacity="0.14" stroke-width="2" stroke-linecap="round" />
-  <line x1="912" y1="312" x2="912" y2="790" stroke="${LINE}" stroke-opacity="0.14" stroke-width="2" stroke-linecap="round" />
-  <path d="M 168 352 L 168 312 L 208 312" fill="none" stroke="${ACCENT}" stroke-opacity="0.75" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
-  <path d="M 872 312 L 912 312 L 912 352" fill="none" stroke="${ACCENT}" stroke-opacity="0.75" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
-  <circle cx="168" cy="550" r="4" fill="${ACCENT}" fill-opacity="0.85" />
-  <circle cx="912" cy="550" r="4" fill="${ACCENT}" fill-opacity="0.85" />`;
+  <line x1="78" y1="296" x2="78" y2="810" stroke="${LINE}" stroke-opacity="0.15" stroke-width="1.8" stroke-linecap="round" />
+  <line x1="1002" y1="296" x2="1002" y2="810" stroke="${LINE}" stroke-opacity="0.15" stroke-width="1.8" stroke-linecap="round" />
+  <path d="M 78 342 L 78 296 L 124 296" fill="none" stroke="${ACCENT}" stroke-opacity="0.8" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M 956 296 L 1002 296 L 1002 342" fill="none" stroke="${ACCENT}" stroke-opacity="0.8" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M 78 764 L 78 810 L 124 810" fill="none" stroke="${LINE}" stroke-opacity="0.28" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M 956 810 L 1002 810 L 1002 764" fill="none" stroke="${LINE}" stroke-opacity="0.28" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />`;
 
-    case 'circle':
-    default:
+    case 'curves':
       return `
-  <circle cx="540" cy="542" r="286" fill="none" stroke="${LINE}" stroke-opacity="0.1" stroke-width="1.5" stroke-dasharray="6 8" />
-  <circle cx="540" cy="542" r="246" fill="url(#archFill)" stroke="${LINE}" stroke-opacity="0.18" stroke-width="2" />
-  <path d="M 328 416 A 246 246 0 0 1 752 416" fill="none" stroke="${ACCENT}" stroke-opacity="0.6" stroke-width="3" stroke-linecap="round" />
-  <circle cx="328" cy="416" r="5" fill="${ACCENT}" fill-opacity="0.9" />
-  <circle cx="752" cy="416" r="5" fill="${ACCENT}" fill-opacity="0.9" />`;
+  <path d="M -20 790 C 180 610, 290 360, 560 280 C 780 215, 960 290, 1100 220" fill="none" stroke="${LINE}" stroke-opacity="0.14" stroke-width="2.2" />
+  <path d="M -20 830 C 210 650, 320 400, 590 320 C 810 255, 980 330, 1100 260" fill="none" stroke="${ACCENT}" stroke-opacity="0.45" stroke-width="2" stroke-dasharray="10 10" stroke-linecap="round" />
+  <path d="M -20 330 C 230 390, 420 680, 740 740 C 900 770, 1010 730, 1100 680" fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="3" />`;
+
+    case 'diagonals':
+    default: {
+      const leftLines = Array.from({ length: 6 }, (_, i) => {
+        const y = 310 + i * 28;
+        return `<line x1="48" y1="${y}" x2="170" y2="${y - 68}" stroke="${LINE}" stroke-opacity="${0.18 - i * 0.015}" stroke-width="2" stroke-linecap="round" />`;
+      }).join('\n  ');
+      const rightLines = Array.from({ length: 6 }, (_, i) => {
+        const y = 630 + i * 28;
+        return `<line x1="910" y1="${y}" x2="1032" y2="${y - 68}" stroke="${LINE}" stroke-opacity="${0.18 - i * 0.015}" stroke-width="2" stroke-linecap="round" />`;
+      }).join('\n  ');
+      return `
+  ${leftLines}
+  ${rightLines}
+  <line x1="48" y1="282" x2="170" y2="214" stroke="${ACCENT}" stroke-opacity="0.6" stroke-width="3" stroke-linecap="round" />
+  <line x1="910" y1="802" x2="1032" y2="734" stroke="${ACCENT}" stroke-opacity="0.6" stroke-width="3" stroke-linecap="round" />`;
+    }
   }
 }
 
@@ -293,23 +273,30 @@ function buildStudioBackdropSvg(variant: FrameVariant): string {
       <stop offset="30%" stop-color="#e8f1ff" stop-opacity="0.88" />
       <stop offset="100%" stop-color="#dfecff" stop-opacity="0.98" />
     </linearGradient>
-    <radialGradient id="studioKey" cx="50%" cy="42%" r="36%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.92" />
-      <stop offset="58%" stop-color="#f5f9ff" stop-opacity="0.52" />
+    <radialGradient id="studioKey" cx="50%" cy="44%" r="42%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.62" />
+      <stop offset="55%" stop-color="#f0f6ff" stop-opacity="0.28" />
       <stop offset="100%" stop-color="#eaf2ff" stop-opacity="0" />
     </radialGradient>
-    <linearGradient id="archFill" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.66" />
-      <stop offset="100%" stop-color="#dbeafe" stop-opacity="0.3" />
+    <linearGradient id="ribbonLight" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.05" />
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.08" />
     </linearGradient>
-    <linearGradient id="haloRing" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#93c5fd" stop-opacity="0.85" />
+    <linearGradient id="ribbonBlue" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#bfdbfe" stop-opacity="0.08" />
+      <stop offset="50%" stop-color="#93c5fd" stop-opacity="0.24" />
+      <stop offset="100%" stop-color="#bfdbfe" stop-opacity="0.08" />
+    </linearGradient>
+    <linearGradient id="beamSoft" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.4" />
+      <stop offset="70%" stop-color="#ffffff" stop-opacity="0.12" />
       <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
     </linearGradient>
   </defs>
 
   <rect x="0" y="0" width="1080" height="350" fill="url(#topWash)" />
-  <rect x="0" y="150" width="1080" height="830" fill="url(#studioKey)" />
+  <rect x="0" y="160" width="1080" height="820" fill="url(#studioKey)" />
 ${frameMarkup(variant)}
 
   <rect x="0" y="750" width="1080" height="600" fill="url(#bottomWash)" />
