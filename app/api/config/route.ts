@@ -63,6 +63,10 @@ export async function POST(request: Request) {
       body.schedule_hour !== undefined
         ? Math.min(23, Math.max(0, Number(body.schedule_hour) || 9))
         : (existing?.schedule_hour ?? 9),
+    poster_meta:
+      body.poster_meta !== undefined
+        ? { ...(existing?.poster_meta || {}), ...(body.poster_meta || {}) }
+        : (existing?.poster_meta || {}),
     updated_at: new Date().toISOString(),
   };
 

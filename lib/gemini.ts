@@ -71,7 +71,7 @@ export async function generateImage({
 }): Promise<{ buffer: Buffer; mimeType: string; prompt: string }> {
   const locationHint =
     city && city.toLowerCase() !== 'indonesia' ? `for an event in ${city} Indonesia, ` : '';
-  const imagePrompt = `Modern Indonesian training course and seminar poster flyer design about ${topic}, ${locationHint}${style}, vertical 4:5 Instagram poster composition, clean white and royal blue gradient wavy background, bold uppercase headline header aesthetic at the top, friendly young Indonesian speaker portrait in smart black blazer or shirt standing center, rounded royal blue info card panels at the bottom, crisp professional campus workshop graphic design, clean studio lighting, no watermark, no messy gibberish text`;
+  const imagePrompt = `Vertical 4:5 official Indonesian campus training poster background about ${topic}, ${locationHint}${style}, light blue and white clean background with soft subtle wavy texture and curved line accents, subtle yellow highlight, wide clean bright space at the top for headline, centered portrait of two friendly smiling young Indonesian speakers in formal black attire facing camera with soft studio lighting, clean bright empty lower third space for info cards, strictly NO text, NO letters, NO words, NO numbers, NO QR code, NO logos, NO watermark`;
   const seed = Math.floor(Math.random() * 1_000_000);
   const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(imagePrompt)}?width=1080&height=1350&nologo=true&seed=${seed}`;
 

@@ -1,7 +1,14 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { DAILY_IMAGE_LIMIT, STYLE_PRESETS, TOPIC_PRESETS, pickDifferent } from '@/lib/presets';
+import {
+  DAILY_IMAGE_LIMIT,
+  DEFAULT_POSTER_META,
+  type PosterMeta,
+  STYLE_PRESETS,
+  TOPIC_PRESETS,
+  pickDifferent,
+} from '@/lib/presets';
 import { getSupabaseClient } from '@/lib/supabase';
 
 interface ImageLog {
@@ -44,6 +51,7 @@ export default function HomePage() {
   const [imageStyle, setImageStyle] = useState(STYLE_PRESETS[0]);
   const [autoGenerateEnabled, setAutoGenerateEnabled] = useState(true);
   const [scheduleHour, setScheduleHour] = useState(9);
+  const [posterMeta, setPosterMeta] = useState<PosterMeta>(DEFAULT_POSTER_META);
   const [metaToken, setMetaToken] = useState('');
   const [igUserId, setIgUserId] = useState('');
   const [geminiKey, setGeminiKey] = useState('');
@@ -164,6 +172,9 @@ export default function HomePage() {
         if (config.schedule_hour !== undefined && config.schedule_hour !== null) {
           setScheduleHour(Number(config.schedule_hour));
         }
+        if (config.poster_meta && typeof config.poster_meta === 'object') {
+          setPosterMeta({ ...DEFAULT_POSTER_META, ...config.poster_meta });
+        }
         setAutoGenerateEnabled(Boolean(config.auto_post_enabled));
       }
     }
@@ -278,6 +289,7 @@ export default function HomePage() {
           gemini_api_key: geminiKey,
           auto_post_enabled: autoGenerateEnabled,
           schedule_hour: scheduleHour,
+          poster_meta: posterMeta,
         }),
       });
       const data = await res.json();
@@ -302,6 +314,7 @@ export default function HomePage() {
           content_topic: contentTopic,
           image_style: imageStyle,
           gemini_api_key: geminiKey,
+          poster_meta: posterMeta,
           enforce_daily_limit: false,
         }),
       });
@@ -870,7 +883,14 @@ export default function HomePage() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => setContentTopic((prev) => pickDifferent(TOPIC_PRESETS, prev))}
+                  onClick={() => {
+                    const nextTopic = pickDifferent(TOPIC_PRESETS, contentTopic);
+                    setContentTopic(nextTopic);
+                    setPosterMeta((prev) => ({
+                      ...prev,
+                      subjudul: nextTopic.replace(/^poster\s+/i, '').trim(),
+                    }));
+                  }}
                   className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
                 >
                   <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -932,6 +952,114 @@ export default function HomePage() {
                 className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-colors"
               />
             </label>
+
+            {/* Detail Teks Poster (Dirender Tajam via Template di Atas Background AI) */}
+            <details className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/50 p-4">
+              <summary className="cursor-pointer text-xs font-semibold text-zinc-800 dark:text-zinc-200 select-none">
+                Detail Teks Poster (Judul, Narasumber, Tanggal, Lokasi, Benefit &amp; Kontak — anti-typo)
+              </summary>
+              <div className="grid gap-3 sm:grid-cols-2 mt-4">
+                <label className="block space-y-1 text-xs">
+                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Judul Acara (Besar)</span>
+                  <input
+                    type="text"
+                    value={posterMeta.judul_acara}
+                    onChange={(e) => setPosterMeta({ ...posterMeta, judul_acara: e.target.value })}
+                    className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs"
+                  />
+                </label>
+                <label className="block space-y-1 text-xs">
+                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Subjudul</span>
+                  <input
+                    type="text"
+                    value={posterMeta.subjudul}
+                    onChange={(e) => setPosterMeta({ ...posterMeta, subjudul: e.target.value })}
+                    className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs"
+                  />
+                </label>
+                <label className="block space-y-1 text-xs">
+                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Narasumber 1 (Nama | Jabatan)</span>
+                  <input
+                    type="text"
+                    value={posterMeta.narasumber_1}
+                    onChange={(e) => setPosterMeta({ ...posterMeta, narasumber_1: e.target.value })}
+                    className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs"
+                  />
+                </label>
+                <label className="block space-y-1 text-xs">
+                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Narasumber 2 (Nama | Jabatan)</span>
+                  <input
+                    type="text"
+                    value={posterMeta.narasumber_2}
+                    onChange={(e) => setPosterMeta({ ...posterMeta, narasumber_2: e.target.value })}
+                    className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs"
+                  />
+                </label>
+                <label className="block space-y-1 text-xs">
+                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Tanggal</span>
+                  <input
+                    type="text"
+                    value={posterMeta.tanggal}
+                    onChange={(e) => setPosterMeta({ ...posterMeta, tanggal: e.target.value })}
+                    className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs"
+                  />
+                </label>
+                <label className="block space-y-1 text-xs">
+                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Waktu / Jam</span>
+                  <input
+                    type="text"
+                    value={posterMeta.jam}
+                    onChange={(e) => setPosterMeta({ ...posterMeta, jam: e.target.value })}
+                    className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs"
+                  />
+                </label>
+                <label className="block space-y-1 text-xs">
+                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Lokasi</span>
+                  <input
+                    type="text"
+                    value={posterMeta.lokasi}
+                    onChange={(e) => setPosterMeta({ ...posterMeta, lokasi: e.target.value })}
+                    className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs"
+                  />
+                </label>
+                <label className="block space-y-1 text-xs">
+                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Contact Person</span>
+                  <input
+                    type="text"
+                    value={posterMeta.kontak}
+                    onChange={(e) => setPosterMeta({ ...posterMeta, kontak: e.target.value })}
+                    className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs"
+                  />
+                </label>
+                <label className="block space-y-1 text-xs sm:col-span-2">
+                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Benefit Peserta (pisahkan koma)</span>
+                  <input
+                    type="text"
+                    value={posterMeta.benefit}
+                    onChange={(e) => setPosterMeta({ ...posterMeta, benefit: e.target.value })}
+                    className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs"
+                  />
+                </label>
+                <label className="block space-y-1 text-xs sm:col-span-2">
+                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Syarat / Info Pendaftaran (pisahkan koma)</span>
+                  <input
+                    type="text"
+                    value={posterMeta.syarat}
+                    onChange={(e) => setPosterMeta({ ...posterMeta, syarat: e.target.value })}
+                    className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs"
+                  />
+                </label>
+                <label className="block space-y-1 text-xs sm:col-span-2">
+                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Footer Penyelenggara</span>
+                  <input
+                    type="text"
+                    value={posterMeta.penyelenggara}
+                    onChange={(e) => setPosterMeta({ ...posterMeta, penyelenggara: e.target.value })}
+                    className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs"
+                  />
+                </label>
+              </div>
+            </details>
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 px-3.5 py-2.5">
               <label className="flex items-center gap-2.5 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
@@ -1007,7 +1135,7 @@ export default function HomePage() {
               <img
                 src={latestPreview.imageDataUrl}
                 alt="Hasil generate terbaru"
-                className="w-full sm:w-44 h-44 rounded-lg object-cover border border-zinc-200 dark:border-zinc-800 shrink-0"
+                className="w-full sm:w-48 aspect-[4/5] rounded-lg object-cover border border-zinc-200 dark:border-zinc-800 shrink-0"
               />
               <div className="flex flex-col justify-between gap-4 flex-1">
                 <div className="space-y-1.5">
@@ -1077,7 +1205,7 @@ export default function HomePage() {
                 3. Galeri &amp; Riwayat Gambar
               </h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                Riwayat gambar 1:1 yang siap disalin tautannya atau digunakan di sistem auto-post.
+                Riwayat poster 4:5 yang siap disalin tautannya atau diposting ke Instagram.
               </p>
             </div>
             <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 tabular-nums shrink-0">
@@ -1101,7 +1229,7 @@ export default function HomePage() {
                   <img
                     src={img.image_url!}
                     alt={`Gambar ${img.post_date}`}
-                    className="w-full aspect-square rounded-lg object-cover border border-zinc-100 dark:border-zinc-800"
+                    className="w-full aspect-[4/5] rounded-lg object-cover border border-zinc-100 dark:border-zinc-800"
                   />
                   <div className="space-y-1 flex-1 px-0.5">
                     <div className="flex items-center justify-between gap-2">

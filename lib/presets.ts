@@ -1,5 +1,33 @@
 export const DAILY_IMAGE_LIMIT = 10;
 
+export interface PosterMeta {
+  judul_acara: string;
+  subjudul: string;
+  narasumber_1: string;
+  narasumber_2: string;
+  tanggal: string;
+  jam: string;
+  lokasi: string;
+  benefit: string;
+  syarat: string;
+  kontak: string;
+  penyelenggara: string;
+}
+
+export const DEFAULT_POSTER_META: PosterMeta = {
+  judul_acara: 'CREATIVE COURSE',
+  subjudul: 'Pelatihan Digital Marketing & Konten Promosi',
+  narasumber_1: 'Nabila Dwi Aprilia | Digital Strategist',
+  narasumber_2: 'Arya Yudistira | Graphic Designer',
+  tanggal: '15 Januari 2027',
+  jam: '09.00 WIB - Selesai',
+  lokasi: 'Auditorium & Live Zoom',
+  benefit: 'E-Sertifikat Resmi, Materi Praktis, Template Siap Pakai, Relasi & Konsultasi',
+  syarat: 'Terbuka untuk Mahasiswa & UMKM, Mengisi Formulir Pendaftaran, Follow Akun Resmi Kami',
+  kontak: '0812-3456-7890 (Admin)',
+  penyelenggara: 'AutoPost Studio · Informasi Pelatihan & Workshop',
+};
+
 export const TOPIC_PRESETS = [
   'Poster pelatihan digital marketing untuk pemula dan UMKM',
   'Poster workshop strategi promosi media sosial Instagram dan TikTok',
@@ -54,6 +82,7 @@ export const TOPIC_PRESETS = [
 ];
 
 export const STYLE_PRESETS = [
+  'Official campus training poster aesthetic, light blue and white soft wavy texture, curved line accents, subtle yellow highlight, clean studio lighting',
   'Modern corporate training poster aesthetic, clean geometric layout, bold blue and white palette',
   'Minimalist seminar flyer visual, crisp grid composition, subtle gradient background, studio lighting',
   'Vibrant promotional campaign poster style, dynamic shapes, energetic teal and navy accents',

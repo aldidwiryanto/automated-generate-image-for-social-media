@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { buildSmartCaption, generateCaption, generateImage } from '@/lib/gemini';
+import { DEFAULT_POSTER_META, type PosterMeta, renderPosterOverlay } from '@/lib/posterTemplate';
 import { DAILY_IMAGE_LIMIT } from '@/lib/presets';
 import { getSupabaseAdmin, getUserFromRequest } from '@/lib/supabase';
 
@@ -12,6 +13,18 @@ function getTodayDateWIB(): string {
   }).format(new Date());
 }
 
+function buildPosterMeta(
+  saved: Partial<PosterMeta> | null | undefined,
+  incoming: Partial<PosterMeta> | null | undefined,
+  topic: string
+): PosterMeta {
+  const merged = { ...DEFAULT_POSTER_META, ...(saved || {}), ...(incoming || {}) };
+  if (!incoming?.subjudul && !saved?.subjudul && topic) {
+    merged.subjudul = topic.replace(/^poster\s+/i, '').trim();
+  }
+  return merged;
+}
+
 export async function POST(request: Request) {
   try {
     const user = await getUserFromRequest(request);
@@ -20,7 +33,8 @@ export async function POST(request: Request) {
       body.content_topic || 'Poster pelatihan digital marketing untuk pemula dan UMKM'
     ).trim();
     const style = String(
-      body.image_style || 'Modern corporate training poster aesthetic, clean geometric layout, bold blue and white palette'
+      body.image_style ||
+        'Official campus training poster aesthetic, light blue and white soft wavy texture, curved line accents, subtle yellow highlight, clean studio lighting'
     ).trim();
     const enforceDailyLimit = Boolean(body.enforce_daily_limit ?? false);
 
@@ -45,7 +59,7 @@ export async function POST(request: Request) {
 
     const { data: cfg } = await supabase
       .from('user_configs')
-      .select('gemini_api_key, cities, city_index')
+      .select('gemini_api_key, cities, city_index, poster_meta')
       .eq('user_id', user.id)
       .maybeSingle();
 
@@ -59,23 +73,30 @@ export async function POST(request: Request) {
     const city = activeCities[currentIndex];
     const nextIndex = (currentIndex + 1) % activeCities.length;
 
+    const posterMeta = buildPosterMeta(cfg?.poster_meta, body.poster_meta, topic);
+
     const captionPromise = geminiApiKey
       ? generateCaption({ apiKey: geminiApiKey, topic, city }).catch(() =>
           buildSmartCaption({ topic, city })
         )
       : Promise.resolve(buildSmartCaption({ topic, city }));
 
-    const [generated, caption] = await Promise.all([
+    const [bgGenerated, caption] = await Promise.all([
       generateImage({ topic, style, city }),
       captionPromise,
     ]);
 
-    const ext = generated.mimeType.includes('jpeg') ? 'jpg' : 'png';
-    const filePath = `${user.id}/img-${today}-${Date.now()}.${ext}`;
+    // Composite crisp Indonesian poster typography & blue info cards over the AI background
+    const finalPoster = await renderPosterOverlay({
+      backgroundBuffer: bgGenerated.buffer,
+      meta: posterMeta,
+    });
+
+    const filePath = `${user.id}/poster-${today}-${Date.now()}.jpg`;
     const { error: uploadError } = await supabase.storage
       .from('social-images')
-      .upload(filePath, generated.buffer, {
-        contentType: generated.mimeType,
+      .upload(filePath, finalPoster.buffer, {
+        contentType: finalPoster.mimeType,
         upsert: true,
       });
 
@@ -91,7 +112,7 @@ export async function POST(request: Request) {
       post_date: today,
       city,
       caption,
-      image_prompt: generated.prompt,
+      image_prompt: `${posterMeta.judul_acara} — ${posterMeta.subjudul}`,
       image_url: imageUrl,
       status: 'draft',
     });
@@ -103,7 +124,7 @@ export async function POST(request: Request) {
         .eq('user_id', user.id);
     }
 
-    const imageDataUrl = `data:${generated.mimeType};base64,${generated.buffer.toString('base64')}`;
+    const imageDataUrl = `data:${finalPoster.mimeType};base64,${finalPoster.buffer.toString('base64')}`;
 
     return NextResponse.json({
       skipped: false,
@@ -112,10 +133,10 @@ export async function POST(request: Request) {
       caption,
       imageUrl,
       imageDataUrl,
-      imagePrompt: generated.prompt,
+      imagePrompt: `${posterMeta.judul_acara} — ${posterMeta.subjudul}`,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Gagal generate gambar & caption.';
+    const message = err instanceof Error ? err.message : 'Gagal generate poster & caption.';
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

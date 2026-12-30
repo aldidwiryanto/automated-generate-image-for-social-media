@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { buildSmartCaption, generateCaption, generateImage } from '@/lib/gemini';
 import { publishInstagramPost } from '@/lib/meta';
+import { DEFAULT_POSTER_META, type PosterMeta, renderPosterOverlay } from '@/lib/posterTemplate';
 import { STYLE_PRESETS, TOPIC_PRESETS, pickRandom } from '@/lib/presets';
 import { getSupabaseAdmin } from '@/lib/supabase';
 
@@ -85,8 +86,16 @@ export async function GET(request: Request) {
       const nextIndex = (currentIndex + 1) % activeCities.length;
 
       const topic = pickRandom(TOPIC_PRESETS) || config.content_topic;
-      const style = pickRandom(STYLE_PRESETS) || config.image_style;
+      const style = STYLE_PRESETS[0] || config.image_style;
       const geminiKey = String(config.gemini_api_key || '').trim();
+
+      const savedMeta: Partial<PosterMeta> = config.poster_meta || {};
+      const posterMeta: PosterMeta = {
+        ...DEFAULT_POSTER_META,
+        ...savedMeta,
+        subjudul: topic.replace(/^poster\s+/i, '').trim(),
+        lokasi: savedMeta.lokasi || `${city} & Online Zoom`,
+      };
 
       const captionPromise = geminiKey
         ? generateCaption({ apiKey: geminiKey, topic, city }).catch(() =>
@@ -94,17 +103,21 @@ export async function GET(request: Request) {
           )
         : Promise.resolve(buildSmartCaption({ topic, city }));
 
-      const [generated, caption] = await Promise.all([
+      const [bgGenerated, caption] = await Promise.all([
         generateImage({ topic, style, city }),
         captionPromise,
       ]);
 
-      const ext = generated.mimeType.includes('jpeg') ? 'jpg' : 'png';
-      const filePath = `${config.user_id}/daily-${today}-${Date.now()}.${ext}`;
+      const finalPoster = await renderPosterOverlay({
+        backgroundBuffer: bgGenerated.buffer,
+        meta: posterMeta,
+      });
+
+      const filePath = `${config.user_id}/daily-poster-${today}-${Date.now()}.jpg`;
       const { error: uploadError } = await supabase.storage
         .from('social-images')
-        .upload(filePath, generated.buffer, {
-          contentType: generated.mimeType,
+        .upload(filePath, finalPoster.buffer, {
+          contentType: finalPoster.mimeType,
           upsert: true,
         });
 
@@ -132,7 +145,7 @@ export async function GET(request: Request) {
         post_date: today,
         city,
         caption,
-        image_prompt: generated.prompt,
+        image_prompt: `${posterMeta.judul_acara} — ${posterMeta.subjudul}`,
         image_url: imageUrl,
         ig_media_id: mediaId,
         status,
