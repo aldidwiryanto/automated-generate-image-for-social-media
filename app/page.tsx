@@ -5,12 +5,15 @@ import { removePhotoBackgroundClient } from '@/lib/clientBackgroundRemoval';
 import {
   CAPTION_PRESETS,
   DAILY_IMAGE_LIMIT,
+  DEFAULT_CITIES,
   DEFAULT_POSTER_META,
   LEGACY_DEFAULT_SPEAKER_1,
   type PosterMeta,
   STYLE_PRESETS,
   TOPIC_PRESETS,
+  applyCityHashtag,
   pickDifferent,
+  pickRandom,
 } from '@/lib/presets';
 import { getSupabaseClient } from '@/lib/supabase';
 
@@ -188,7 +191,16 @@ export default function HomePage() {
 
         setContentTopic(nextTopic);
         setImageStyle(nextStyle);
-        setIgCaption((prev) => pickDifferent(CAPTION_PRESETS, prev));
+        const cityList = String(config.cities || DEFAULT_CITIES.join(', '))
+          .split(',')
+          .map((c) => c.trim())
+          .filter(Boolean);
+        const activeCity = pickRandom(cityList.length > 0 ? cityList : DEFAULT_CITIES);
+        if (nextMeta.caption_mode === 'manual' && (nextMeta.default_caption || '').trim()) {
+          setIgCaption(applyCityHashtag(nextMeta.default_caption!, activeCity));
+        } else {
+          setIgCaption((prev) => pickDifferent(CAPTION_PRESETS, prev));
+        }
         if (config.meta_access_token) setMetaToken(config.meta_access_token);
         if (config.ig_user_id) setIgUserId(config.ig_user_id);
         if (config.gemini_api_key) setGeminiKey(config.gemini_api_key);
@@ -606,7 +618,11 @@ export default function HomePage() {
         return;
       }
       notify('Berhasil diposting ke Instagram!', 'ok');
-      setIgCaption((prev) => pickDifferent(CAPTION_PRESETS, prev));
+      if ((posterMeta.caption_mode || 'random') === 'random') {
+        setIgCaption((prev) => pickDifferent(CAPTION_PRESETS, prev));
+      } else if ((posterMeta.default_caption || '').trim()) {
+        setIgCaption(applyCityHashtag(posterMeta.default_caption!, pickRandom(DEFAULT_CITIES)));
+      }
       await refreshLogs();
     } finally {
       setLoading(false);
@@ -1004,12 +1020,31 @@ export default function HomePage() {
             </label>
             <label className="block space-y-1.5 text-sm sm:col-span-2">
               <div className="flex items-center justify-between">
-                <span className="font-medium text-zinc-800 dark:text-zinc-200 text-xs">
-                  Caption Default (Saat Post ke Instagram)
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="font-medium text-zinc-800 dark:text-zinc-200 text-xs">
+                    Caption Default (Saat Post ke Instagram)
+                  </span>
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${
+                      posterMeta.caption_mode === 'manual'
+                        ? 'border-blue-200 dark:border-blue-900/70 bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300'
+                        : 'border-zinc-200 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900 text-zinc-500 dark:text-zinc-400'
+                    }`}
+                  >
+                    {posterMeta.caption_mode === 'manual' ? 'Mode Manual' : 'Mode Acak'}
+                  </span>
+                </div>
                 <button
                   type="button"
-                  onClick={() => setIgCaption((prev) => pickDifferent(CAPTION_PRESETS, prev))}
+                  onClick={() => {
+                    const nextCaption = pickDifferent(CAPTION_PRESETS, igCaption);
+                    setIgCaption(nextCaption);
+                    setPosterMeta((prev) => ({
+                      ...prev,
+                      default_caption: '',
+                      caption_mode: 'random',
+                    }));
+                  }}
                   className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300"
                 >
                   <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -1025,7 +1060,15 @@ export default function HomePage() {
               <textarea
                 rows={7}
                 value={igCaption}
-                onChange={(e) => setIgCaption(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setIgCaption(val);
+                  setPosterMeta((prev) => ({
+                    ...prev,
+                    default_caption: val,
+                    caption_mode: val.trim() ? 'manual' : 'random',
+                  }));
+                }}
                 className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-colors leading-relaxed resize-y"
               />
             </label>

@@ -7,7 +7,7 @@ import {
   loadOriginalPhotoBackdrop,
   renderPosterOverlay,
 } from '@/lib/posterTemplate';
-import { DAILY_IMAGE_LIMIT } from '@/lib/presets';
+import { DAILY_IMAGE_LIMIT, applyCityHashtag } from '@/lib/presets';
 import { getSupabaseAdmin, getUserFromRequest } from '@/lib/supabase';
 
 function getTodayDateWIB(): string {
@@ -84,7 +84,12 @@ export async function POST(request: Request) {
 
     const posterMeta = buildPosterMeta(cfg?.poster_meta, body.poster_meta, topic);
 
-    const captionPromise = geminiApiKey
+    const useManualCaption =
+      posterMeta.caption_mode === 'manual' && Boolean((posterMeta.default_caption || '').trim());
+
+    const captionPromise = useManualCaption
+      ? Promise.resolve(applyCityHashtag(posterMeta.default_caption!, city))
+      : geminiApiKey
       ? generateCaption({ apiKey: geminiApiKey, topic, city }).catch(() =>
           buildSmartCaption({ topic, city })
         )

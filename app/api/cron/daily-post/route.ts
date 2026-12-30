@@ -8,7 +8,7 @@ import {
   loadOriginalPhotoBackdrop,
   renderPosterOverlay,
 } from '@/lib/posterTemplate';
-import { STYLE_PRESETS, TOPIC_PRESETS, pickDifferent } from '@/lib/presets';
+import { STYLE_PRESETS, TOPIC_PRESETS, applyCityHashtag, pickDifferent } from '@/lib/presets';
 import { getSupabaseAdmin } from '@/lib/supabase';
 
 const DAILY_AUTO_POST_LIMIT = 1;
@@ -124,7 +124,12 @@ export async function GET(request: Request) {
         lokasi: savedMeta.lokasi || `${city} & Online Zoom`,
       };
 
-      const captionPromise = geminiKey
+      const useManualCaption =
+        posterMeta.caption_mode === 'manual' && Boolean((posterMeta.default_caption || '').trim());
+
+      const captionPromise = useManualCaption
+        ? Promise.resolve(applyCityHashtag(posterMeta.default_caption!, city))
+        : geminiKey
         ? generateCaption({ apiKey: geminiKey, topic, city }).catch(() =>
             buildSmartCaption({ topic, city })
           )

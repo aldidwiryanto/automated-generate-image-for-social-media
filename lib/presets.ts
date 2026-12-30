@@ -9,6 +9,8 @@ export interface PosterMeta {
   foto_narasumber?: string;
   foto_background_asli?: string;
   background_mode?: 'ai' | 'photo';
+  default_caption?: string;
+  caption_mode?: 'random' | 'manual';
   tanggal: string;
   jam: string;
   lokasi: string;
@@ -196,6 +198,42 @@ export const CAPTION_PRESETS = [
   "Paket pelatihan khusus tim perusahaan dan instansi di Malang dengan materi yang disesuaikan kebutuhan kerja internal. Seluruh sesi bisa dijalankan secara tatap muka maupun daring, lengkap dengan studi kasus sesuai bidang usaha organisasi, pendampingan praktik langsung bersama fasilitator, laporan evaluasi singkat setelah pelatihan, dan sertifikat keikutsertaan resmi bagi seluruh peserta. Sangat cocok untuk peningkatan kompetensi divisi pemasaran, administrasi, maupun layanan pelanggan. Hubungi narahubung pada poster atau cek tautan di bio untuk jadwal diskusi.\n\n#InHouseTraining #CorporateTraining #Pelatihan #Malang",
   "Pendaftaran kelas promosi digital dan pengelolaan konten bisnis di Medan masih dibuka untuk batch bulan ini. Cocok untuk kamu yang ingin merapikan strategi promosi dari nol, meningkatkan kualitas tampilan feed Instagram agar lebih konsisten dan meyakinkan, serta membangun alur pemasaran harian yang mudah dijalankan sendiri maupun bersama tim kecil. Materi dilengkapi contoh nyata, template siap pakai, ruang tanya jawab terbuka, dan e-sertifikat resmi. Hubungi narahubung pada poster atau daftar langsung lewat tautan di bio.\n\n#PromosiDigital #KelasBisnis #InfoPelatihan #Medan",
 ];
+
+export const DEFAULT_CITIES = [
+  'Mataram',
+  'Mamuju',
+  'Denpasar',
+  'Makassar',
+  'Surabaya',
+  'Yogyakarta',
+  'Bandung',
+  'Semarang',
+  'Malang',
+  'Medan',
+];
+
+export function applyCityHashtag(caption: string, city: string): string {
+  const cleanCity = city.trim();
+  if (!cleanCity) return caption;
+  const cityTag = `#${cleanCity.replace(/\s+/g, '')}`;
+  const cityNamesPattern = DEFAULT_CITIES.map((c) => c.replace(/\s+/g, '')).join('|');
+  const cityTagRegex = new RegExp(`#(?:${cityNamesPattern})\\b`, 'gi');
+
+  const trimmed = caption.trim();
+  const lines = trimmed.split('\n');
+  const lastLine = lines[lines.length - 1] || '';
+
+  if (lastLine.includes('#')) {
+    const cleanedLastLine = lastLine
+      .replace(cityTagRegex, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    lines[lines.length - 1] = cleanedLastLine ? `${cleanedLastLine} ${cityTag}` : cityTag;
+    return lines.join('\n');
+  }
+
+  return `${trimmed}\n\n#Pelatihan #Workshop ${cityTag}`;
+}
 
 export function pickDifferent(list: string[], current: string): string {
   const options = list.filter((item) => item !== current);
