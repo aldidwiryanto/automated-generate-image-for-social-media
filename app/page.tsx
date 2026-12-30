@@ -1080,7 +1080,7 @@ export default function HomePage() {
               disabled={loading}
               className="inline-flex items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 text-xs font-semibold transition-colors disabled:opacity-50"
             >
-              Simpan Koneksi
+              Simpan
             </button>
             <button
               type="button"
