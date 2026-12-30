@@ -7,6 +7,8 @@ import { getSupabaseAdmin } from '@/lib/supabase';
 
 const DAILY_AUTO_POST_LIMIT = 1;
 
+export const maxDuration = 60;
+
 function getTodayDateWIB(): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Jakarta',
@@ -43,18 +45,30 @@ export async function GET(request: Request) {
     .select('*')
     .eq('auto_post_enabled', true);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    console.error('[daily-post] Failed to load user_configs:', error.message);
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  console.log('[daily-post] Start:', {
+    today,
+    currentHourWIB,
+    force,
+    enabledConfigs: (configs || []).length,
+  });
 
   const results = [];
   for (const config of configs || []) {
     try {
       const targetHour = Number(config.schedule_hour ?? 9);
       if (!force && currentHourWIB !== targetHour) {
+        const reason = `Belum jam jadwal (sekarang ${String(currentHourWIB).padStart(2, '0')}:00 WIB, jadwal ${String(targetHour).padStart(2, '0')}:00 WIB).`;
+        console.log('[daily-post] Skipped:', { user_id: config.user_id, reason });
         results.push({
           user_id: config.user_id,
           ok: true,
           skipped: true,
-          reason: `Belum jam jadwal (sekarang ${String(currentHourWIB).padStart(2, '0')}:00 WIB, jadwal ${String(targetHour).padStart(2, '0')}:00 WIB).`,
+          reason,
         });
         continue;
       }
@@ -67,11 +81,13 @@ export async function GET(request: Request) {
         .eq('status', 'published');
 
       if (!force && (count ?? 0) >= DAILY_AUTO_POST_LIMIT) {
+        const reason = `Kuota auto-post harian (${DAILY_AUTO_POST_LIMIT}x/hari) sudah terpenuhi.`;
+        console.log('[daily-post] Skipped:', { user_id: config.user_id, reason });
         results.push({
           user_id: config.user_id,
           ok: true,
           skipped: true,
-          reason: `Kuota auto-post harian (${DAILY_AUTO_POST_LIMIT}x/hari) sudah terpenuhi.`,
+          reason,
         });
         continue;
       }
@@ -156,6 +172,13 @@ export async function GET(request: Request) {
         .update({ city_index: nextIndex, updated_at: new Date().toISOString() })
         .eq('user_id', config.user_id);
 
+      console.log('[daily-post] Completed:', {
+        user_id: config.user_id,
+        status,
+        city,
+        mediaId,
+      });
+
       results.push({
         user_id: config.user_id,
         ok: true,
@@ -166,18 +189,24 @@ export async function GET(request: Request) {
         mediaId,
       });
     } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unknown error';
+      console.error('[daily-post] Error:', { user_id: config.user_id, message, err });
       results.push({
         user_id: config.user_id,
         ok: false,
-        error: err instanceof Error ? err.message : 'Unknown error',
+        error: message,
       });
     }
   }
 
-  return NextResponse.json({
-    currentHourWIB,
-    limitPerDay: DAILY_AUTO_POST_LIMIT,
-    processed: results.length,
-    results,
-  });
+  const hasError = results.some((r) => !r.ok);
+  return NextResponse.json(
+    {
+      currentHourWIB,
+      limitPerDay: DAILY_AUTO_POST_LIMIT,
+      processed: results.length,
+      results,
+    },
+    { status: hasError ? 500 : 200 }
+  );
 }
