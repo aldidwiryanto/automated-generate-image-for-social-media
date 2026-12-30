@@ -212,3 +212,143 @@ export async function refineSpeakerCutout(rawBuffer: Buffer): Promise<Buffer> {
     .png({ compressionLevel: 9 })
     .toBuffer();
 }
+
+/**
+ * Erases the subject silhouette from the original photo using the full-frame
+ * AI cutout alpha mask, filling the region by smoothly interpolating nearby
+ * unmasked background pixels horizontally. Eliminates the "ghost person" halo
+ * behind the enlarged foreground cutout in Foto Asli (Bokeh) mode.
+ */
+export async function removeSubjectFromBackdrop(
+  originalBuffer: Buffer,
+  cutoutBuffer: Buffer
+): Promise<Buffer> {
+  const cutoutMeta = await sharp(cutoutBuffer).metadata();
+  const baseOrig = await sharp(originalBuffer)
+    .rotate()
+    .resize({ width: 1200, height: 1600, fit: 'inside', withoutEnlargement: true })
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  const { width, height } = baseOrig.info;
+  const origData = baseOrig.data;
+
+  // If the cutout has no transparency (e.g. user cancelled AI crop), return normalized original as-is
+  if (!cutoutMeta.hasAlpha) {
+    return sharp(origData, { raw: { width, height, channels: 4 } })
+      .removeAlpha()
+      .jpeg({ quality: 90, mozjpeg: true })
+      .toBuffer();
+  }
+
+  const maskBuf = await sharp(cutoutBuffer)
+    .rotate()
+    .resize(width, height, { fit: 'fill' })
+    .ensureAlpha()
+    .raw()
+    .toBuffer();
+
+  const total = width * height;
+  const rawMask = new Uint8Array(total);
+  let maskedCount = 0;
+  for (let i = 0; i < total; i++) {
+    if (maskBuf[i * 4 + 3] >= 20) {
+      rawMask[i] = 1;
+      maskedCount++;
+    }
+  }
+
+  // No real mask or entire image is foreground -> skip inpainting
+  if (maskedCount === 0 || maskedCount > total * 0.92) {
+    return sharp(origData, { raw: { width, height, channels: 4 } })
+      .removeAlpha()
+      .jpeg({ quality: 90, mozjpeg: true })
+      .toBuffer();
+  }
+
+  // Dilate mask horizontally & vertically (fast separable passes) to wipe hair/clothing edge halos
+  const dilateH = new Uint8Array(total);
+  const padX = Math.max(10, Math.round(width * 0.018));
+  for (let y = 0; y < height; y++) {
+    const rowOffset = y * width;
+    let last = -99999;
+    for (let x = 0; x < width; x++) {
+      if (rawMask[rowOffset + x]) last = x;
+      if (x - last <= padX) dilateH[rowOffset + x] = 1;
+    }
+    last = 99999;
+    for (let x = width - 1; x >= 0; x--) {
+      if (rawMask[rowOffset + x]) last = x;
+      if (last - x <= padX) dilateH[rowOffset + x] = 1;
+    }
+  }
+
+  const mask = new Uint8Array(total);
+  const padY = Math.max(8, Math.round(height * 0.012));
+  for (let x = 0; x < width; x++) {
+    let last = -99999;
+    for (let y = 0; y < height; y++) {
+      if (dilateH[y * width + x]) last = y;
+      if (y - last <= padY) mask[y * width + x] = 1;
+    }
+    last = 99999;
+    for (let y = height - 1; y >= 0; y--) {
+      if (dilateH[y * width + x]) last = y;
+      if (last - y <= padY) mask[y * width + x] = 1;
+    }
+  }
+
+  // Fill every masked row segment by blending nearest left & right background colors
+  const filled = Buffer.from(origData);
+  const leftBgX = new Int32Array(width);
+  const rightBgX = new Int32Array(width);
+
+  for (let y = 0; y < height; y++) {
+    const rowOffset = y * width;
+    let lastLeft = -1;
+    for (let x = 0; x < width; x++) {
+      if (!mask[rowOffset + x]) lastLeft = x;
+      leftBgX[x] = lastLeft;
+    }
+    let lastRight = -1;
+    for (let x = width - 1; x >= 0; x--) {
+      if (!mask[rowOffset + x]) lastRight = x;
+      rightBgX[x] = lastRight;
+    }
+
+    for (let x = 0; x < width; x++) {
+      if (!mask[rowOffset + x]) continue;
+      const lx = leftBgX[x];
+      const rx = rightBgX[x];
+      const dst = (rowOffset + x) * 4;
+
+      if (lx !== -1 && rx !== -1) {
+        const lIdx = (rowOffset + lx) * 4;
+        const rIdx = (rowOffset + rx) * 4;
+        const t = (x - lx) / (rx - lx);
+        filled[dst] = Math.round(origData[lIdx] * (1 - t) + origData[rIdx] * t);
+        filled[dst + 1] = Math.round(origData[lIdx + 1] * (1 - t) + origData[rIdx + 1] * t);
+        filled[dst + 2] = Math.round(origData[lIdx + 2] * (1 - t) + origData[rIdx + 2] * t);
+      } else if (lx !== -1) {
+        const lIdx = (rowOffset + lx) * 4;
+        filled[dst] = origData[lIdx];
+        filled[dst + 1] = origData[lIdx + 1];
+        filled[dst + 2] = origData[lIdx + 2];
+      } else if (rx !== -1) {
+        const rIdx = (rowOffset + rx) * 4;
+        filled[dst] = origData[rIdx];
+        filled[dst + 1] = origData[rIdx + 1];
+        filled[dst + 2] = origData[rIdx + 2];
+      }
+      filled[dst + 3] = 255;
+    }
+  }
+
+  // Soft pass smooths vertical row seams before final poster bokeh
+  return sharp(filled, { raw: { width, height, channels: 4 } })
+    .removeAlpha()
+    .blur(10)
+    .jpeg({ quality: 90, mozjpeg: true })
+    .toBuffer();
+}

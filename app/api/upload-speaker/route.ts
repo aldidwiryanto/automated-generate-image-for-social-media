@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import sharp from 'sharp';
-import { refineSpeakerCutout } from '@/lib/cutoutRefine';
+import { refineSpeakerCutout, removeSubjectFromBackdrop } from '@/lib/cutoutRefine';
 import { getSupabaseAdmin, getUserFromRequest } from '@/lib/supabase';
 
 export async function POST(request: Request) {
@@ -44,16 +43,12 @@ export async function POST(request: Request) {
     let backgroundUrl = '';
     if (original instanceof File && original.size > 0 && original.size <= 14 * 1024 * 1024) {
       const origBuf = Buffer.from(await original.arrayBuffer());
-      const normalizedBg = await sharp(origBuf)
-        .rotate()
-        .resize({ width: 1400, height: 1800, fit: 'inside', withoutEnlargement: true })
-        .jpeg({ quality: 90, mozjpeg: true })
-        .toBuffer();
+      const cleanedBg = await removeSubjectFromBackdrop(origBuf, rawBuffer);
 
       const bgPath = `${user.id}/speaker-bg-${stamp}.jpg`;
       const { error: bgUploadErr } = await supabase.storage
         .from('social-images')
-        .upload(bgPath, normalizedBg, {
+        .upload(bgPath, cleanedBg, {
           contentType: 'image/jpeg',
           upsert: true,
         });
