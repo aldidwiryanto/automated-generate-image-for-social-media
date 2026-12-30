@@ -70,6 +70,9 @@ export default function HomePage() {
   const [autoSaveState, setAutoSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const configLoadedRef = useRef(false);
   const lastSavedSnapshotRef = useRef('');
+  const uploadRunIdRef = useRef(0);
+  const pendingSpeakerFileRef = useRef<File | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
   const [images, setImages] = useState<ImageLog[]>([]);
   const [isDark, setIsDark] = useState(false);
   const [todayWIB, setTodayWIB] = useState('');
@@ -356,21 +359,107 @@ export default function HomePage() {
     setStatusMsg('');
   }
 
+  async function handleSelectBackgroundMode(mode: 'ai' | 'photo') {
+    if (mode === 'photo' && uploadingSpeaker && pendingSpeakerFileRef.current) {
+      // Cancel the ongoing AI crop immediately and upload the raw photo directly
+      uploadAbortRef.current?.abort();
+      const runId = ++uploadRunIdRef.current;
+      const pendingFile = pendingSpeakerFileRef.current;
+      pendingSpeakerFileRef.current = null;
+
+      setPosterMeta((prev) => ({ ...prev, background_mode: 'photo' }));
+      setSpeakerUploadNote('Membatalkan AI crop & memakai foto asli...');
+      notify('Proses AI crop dibatalkan. Mengunggah foto asli langsung...', 'info');
+
+      try {
+        const controller = new AbortController();
+        uploadAbortRef.current = controller;
+
+        const formData = new FormData();
+        formData.append('file', pendingFile, pendingFile.name);
+        formData.append('original', pendingFile, pendingFile.name);
+        const headers: Record<string, string> = {};
+        if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+
+        const res = await fetch('/api/upload-speaker', {
+          method: 'POST',
+          headers,
+          body: formData,
+          signal: controller.signal,
+        });
+        if (uploadRunIdRef.current !== runId) return;
+        const data = await res.json();
+        if (!res.ok) {
+          notify(data.error || 'Gagal mengunggah foto asli.', 'err');
+          return;
+        }
+
+        const updatedMeta: PosterMeta = {
+          ...posterMeta,
+          foto_narasumber: data.url,
+          foto_background_asli: data.backgroundUrl || data.url,
+          background_mode: 'photo',
+        };
+        setPosterMeta(updatedMeta);
+
+        const saveSnapshot = JSON.stringify({
+          content_topic: contentTopic,
+          image_style: imageStyle,
+          gemini_api_key: geminiKey,
+          auto_post_enabled: autoGenerateEnabled,
+          schedule_hour: scheduleHour,
+          poster_meta: updatedMeta,
+        });
+        const saveRes = await fetch('/api/config', {
+          method: 'POST',
+          headers: authHeaders(),
+          body: saveSnapshot,
+        });
+        if (saveRes.ok) {
+          lastSavedSnapshotRef.current = saveSnapshot;
+          setAutoSaveState('saved');
+        }
+        notify('AI crop dibatalkan. Foto Asli (Bokeh) langsung dipakai & tersimpan otomatis.', 'ok');
+      } catch (err) {
+        if (uploadRunIdRef.current !== runId) return;
+        if (err instanceof Error && err.name === 'AbortError') return;
+        const message = err instanceof Error ? err.message : 'Gagal mengunggah foto asli.';
+        notify(`Gagal mengunggah foto asli: ${message}`, 'err');
+      } finally {
+        if (uploadRunIdRef.current === runId) {
+          setUploadingSpeaker(false);
+          setSpeakerUploadNote('');
+        }
+      }
+      return;
+    }
+
+    setPosterMeta((prev) => ({ ...prev, background_mode: mode }));
+  }
+
   async function handleUploadSpeakerPhoto(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
 
+    uploadAbortRef.current?.abort();
+    const runId = ++uploadRunIdRef.current;
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+    pendingSpeakerFileRef.current = file;
+
     setUploadingSpeaker(true);
     setSpeakerUploadNote('Memproses foto...');
     notify(
-      'AI sedang memisahkan objek orang dan background foto (pemakaian pertama mengunduh model sebentar)...',
+      'AI sedang memisahkan objek orang dan background foto (klik Foto Asli (Bokeh) untuk batal)...',
       'info'
     );
     try {
       const { blob: cutoutBlob, skippedAi } = await removePhotoBackgroundClient(file, (label) => {
-        setSpeakerUploadNote(label);
+        if (uploadRunIdRef.current === runId) setSpeakerUploadNote(label);
       });
+      if (uploadRunIdRef.current !== runId) return;
+
       const fileName = `${file.name.replace(/\.[^.]+$/, '')}-cutout.png`;
       const aiUsed = !skippedAi;
 
@@ -387,7 +476,10 @@ export default function HomePage() {
         method: 'POST',
         headers,
         body: formData,
+        signal: controller.signal,
       });
+      if (uploadRunIdRef.current !== runId) return;
+
       const data = await res.json();
       if (!res.ok) {
         notify(data.error || 'Gagal mengunggah foto narasumber.', 'err');
@@ -433,11 +525,16 @@ export default function HomePage() {
         'ok'
       );
     } catch (err) {
+      if (uploadRunIdRef.current !== runId) return;
+      if (err instanceof Error && err.name === 'AbortError') return;
       const message = err instanceof Error ? err.message : 'Gagal memproses foto narasumber.';
       notify(`Gagal memotong/mengunggah foto: ${message}`, 'err');
     } finally {
-      setUploadingSpeaker(false);
-      setSpeakerUploadNote('');
+      if (uploadRunIdRef.current === runId) {
+        pendingSpeakerFileRef.current = null;
+        setUploadingSpeaker(false);
+        setSpeakerUploadNote('');
+      }
     }
   }
 
@@ -1257,7 +1354,7 @@ export default function HomePage() {
                       <div className="inline-grid grid-cols-2 rounded-lg bg-zinc-100 dark:bg-zinc-950 p-1 border border-zinc-200 dark:border-zinc-800">
                         <button
                           type="button"
-                          onClick={() => setPosterMeta({ ...posterMeta, background_mode: 'ai' })}
+                          onClick={() => handleSelectBackgroundMode('ai')}
                           className={`rounded-md px-3 py-1 text-[11px] font-semibold transition-colors ${
                             (posterMeta.background_mode || 'ai') === 'ai'
                               ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
@@ -1268,7 +1365,7 @@ export default function HomePage() {
                         </button>
                         <button
                           type="button"
-                          onClick={() => setPosterMeta({ ...posterMeta, background_mode: 'photo' })}
+                          onClick={() => handleSelectBackgroundMode('photo')}
                           className={`rounded-md px-3 py-1 text-[11px] font-semibold transition-colors ${
                             posterMeta.background_mode === 'photo'
                               ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
