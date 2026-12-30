@@ -39,6 +39,7 @@ function getTodayDateWIB(): string {
 
 export default function HomePage() {
   const [authReady, setAuthReady] = useState(false);
+  const [configLoaded, setConfigLoaded] = useState(false);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string | null>(null);
 
@@ -231,6 +232,8 @@ export default function HomePage() {
       const { logs } = await logsRes.json();
       setImages((logs || []).filter((l: ImageLog) => Boolean(l.image_url)));
     }
+
+    setConfigLoaded(true);
   }
 
   async function handleAuthSubmit(e: React.FormEvent) {
@@ -354,6 +357,7 @@ export default function HomePage() {
     const supabase = getSupabaseClient();
     await supabase.auth.signOut();
     configLoadedRef.current = false;
+    setConfigLoaded(false);
     lastSavedSnapshotRef.current = '';
     setAutoSaveState('idle');
     setAccessToken(null);
@@ -717,7 +721,7 @@ export default function HomePage() {
     </button>
   );
 
-  if (!authReady) {
+  if (!authReady || (accessToken && !configLoaded)) {
     return (
       <main className="min-h-screen bg-[#fafafa] dark:bg-[#09090b] flex items-center justify-center">
         <div className="h-6 w-6 rounded-full border-2 border-zinc-300 dark:border-zinc-700 border-t-blue-600 animate-spin" />
