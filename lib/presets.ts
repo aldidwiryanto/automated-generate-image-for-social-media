@@ -1,5 +1,20 @@
 export const DAILY_IMAGE_LIMIT = 10;
 
+export const POSTER_RANDOM_FIELDS = [
+  'label_atas',
+  'judul_acara',
+  'subjudul',
+  'tanggal',
+  'jam',
+  'lokasi',
+  'kontak',
+  'benefit',
+  'syarat',
+  'penyelenggara',
+] as const;
+
+export type PosterRandomField = (typeof POSTER_RANDOM_FIELDS)[number];
+
 export interface PosterMeta {
   label_atas?: string;
   judul_acara: string;
@@ -11,6 +26,7 @@ export interface PosterMeta {
   background_mode?: 'ai' | 'photo';
   default_caption?: string;
   caption_mode?: 'random' | 'manual';
+  random_fields?: Partial<Record<PosterRandomField, boolean>>;
   tanggal: string;
   jam: string;
   lokasi: string;
@@ -240,6 +256,117 @@ export function pickDifferent(list: string[], current: string): string {
   const pool = options.length > 0 ? options : list;
   return pool[Math.floor(Math.random() * pool.length)];
 }
+
+export const POSTER_FIELD_PRESETS: Record<PosterRandomField, string[]> = {
+  label_atas: [
+    'PROGRAM PELATIHAN & WORKSHOP',
+    'WEBINAR & KELAS PRAKTIS',
+    'SEMINAR NASIONAL DIGITAL',
+    'BOOTCAMP INTENSIF 2027',
+    'KELAS ONLINE BERSERTIFIKAT',
+    'WORKSHOP UMKM & KREATOR',
+    'EDUKASI KARIER & BISNIS',
+    'SHARING SESSION PRAKTISI',
+    'PELATIHAN SKILL SIAP KERJA',
+    'BATCH TERBARU DIBUKA',
+  ],
+  judul_acara: [
+    'CREATIVE COURSE',
+    'DIGITAL MARKETING',
+    'KELAS BISNIS ONLINE',
+    'WORKSHOP KONTEN',
+    'BOOTCAMP DESAIN',
+    'MASTERCLASS AI',
+    'SEMINAR KARIER',
+    'UMKM NAIK KELAS',
+    'COPYWRITING LAB',
+    'SOCIAL MEDIA CAMP',
+  ],
+  subjudul: [
+    'Pelatihan Digital Marketing & Konten Promosi',
+    'Strategi Promosi Instagram & TikTok untuk Pemula',
+    'Belajar Desain Poster & Konten Visual Rapi',
+    'Optimasi Penjualan Online & WhatsApp Bisnis',
+    'Pemanfaatan AI untuk Produktivitas Kerja Harian',
+    'Panduan Praktis SEO & Google Business Profile',
+    'Workshop Branding & Identitas Visual Usaha Lokal',
+    'Teknik Copywriting Persuasif untuk Iklan Digital',
+    'Persiapan Karier, Optimasi CV & Portofolio Modern',
+    'Kelas Intensif Editing Video Pendek & Reels',
+  ],
+  tanggal: [
+    '15 Januari 2027',
+    '22 Januari 2027',
+    '29 Januari 2027',
+    '5 Februari 2027',
+    '12 Februari 2027',
+    '19 Februari 2027',
+    '26 Februari 2027',
+    '5 Maret 2027',
+    '12 Maret 2027',
+    '19 Maret 2027',
+  ],
+  jam: [
+    '08.30 WIB - Selesai',
+    '09.00 WIB - Selesai',
+    '09.30 - 12.00 WIB',
+    '10.00 - 12.30 WIB',
+    '13.00 - 15.30 WIB',
+    '13.30 WIB - Selesai',
+    '14.00 - 16.30 WIB',
+    '15.30 - 17.30 WIB',
+    '19.00 - 21.00 WIB',
+    '19.30 WIB - Selesai',
+  ],
+  lokasi: [
+    'Auditorium & Live Zoom',
+    'Ruang Seminar Lt. 2',
+    'Live Online via Zoom',
+    'Coworking Space & Zoom',
+    'Aula Utama Gedung A',
+    'Studio Kreatif & Daring',
+    'Ballroom Hotel & Zoom',
+    'Kelas Hybrid Offline/Online',
+    'Lab Digital & Live Stream',
+    'Ruang Pelatihan Terpadu',
+  ],
+  kontak: [
+    '0812-3456-7890 (Admin)',
+    '0852-1122-3344 (Panitia)',
+    '0878-9900-1122 (CS Kelas)',
+    '0821-4455-6677 (Info Daftar)',
+    '0813-7788-9900 (Narahubung)',
+    '0857-2233-4455 (Sekretariat)',
+    '0819-6677-8899 (Tim Admin)',
+    '0822-3344-5566 (Registrasi)',
+  ],
+  benefit: [
+    'E-Sertifikat Resmi, Materi Praktis, Template Siap Pakai, Relasi & Konsultasi',
+    'Modul PDF Lengkap, Rekaman Kelas, E-Sertifikat, Grup Diskusi Alumni',
+    'Praktik Langsung, Review Karya, Template Desain, Sertifikat Resmi',
+    'E-Sertifikat, Checklist Promosi, Contoh Studi Kasus, Sesi Tanya Jawab',
+    'Materi Terstruktur, Bonus Aset Konten, Networking, E-Sertifikat Resmi',
+    'Slide Presentasi, Worksheet Praktik, Pendampingan Grup, Sertifikat',
+    'E-Sertifikat, Studi Kasus Lokal, Template Kalender Konten, Konsultasi',
+    'Akses Materi Selamanya, Forum Diskusi, Bonus Panduan AI, E-Sertifikat',
+  ],
+  syarat: [
+    'Terbuka untuk Mahasiswa & UMKM, Mengisi Formulir Pendaftaran, Follow Akun Resmi Kami',
+    'Terbuka untuk Umum, Daftar Melalui Link di Bio, Siapkan Laptop atau HP',
+    'Usia 17-40 Tahun, Konfirmasi Kehadiran ke Admin, Bergabung Grup Peserta',
+    'Mengisi Data Diri Lengkap, Repost Poster ke Story, Gabung Tepat Waktu',
+    'Pemula maupun Praktisi, Daftar Sebelum Kuota Penuh, Aktif Saat Sesi Diskusi',
+    'Mahasiswa, Pekerja & Pemilik Usaha, Registrasi Online, Ikuti Akun Penyelenggara',
+  ],
+  penyelenggara: [
+    'AutoPost Studio · Informasi Pelatihan & Workshop',
+    'AutoPost Studio · Program Pengembangan Skill Digital',
+    'Divisi Edukasi & Pelatihan · Terbuka untuk Umum',
+    'Komunitas Belajar Digital · Jadwal Batch 2027',
+    'Ruang Pelatihan Kreatif · Daftar Sekarang',
+    'Pusat Workshop & Seminar · Info Resmi',
+  ],
+};
 
 export function pickRandom(list: string[]): string {
   return list[Math.floor(Math.random() * list.length)];

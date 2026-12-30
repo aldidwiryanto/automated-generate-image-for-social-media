@@ -8,7 +8,14 @@ import {
   loadOriginalPhotoBackdrop,
   renderPosterOverlay,
 } from '@/lib/posterTemplate';
-import { STYLE_PRESETS, TOPIC_PRESETS, applyCityHashtag, pickDifferent } from '@/lib/presets';
+import {
+  POSTER_FIELD_PRESETS,
+  POSTER_RANDOM_FIELDS,
+  STYLE_PRESETS,
+  TOPIC_PRESETS,
+  applyCityHashtag,
+  pickDifferent,
+} from '@/lib/presets';
 import { getSupabaseAdmin } from '@/lib/supabase';
 
 const DAILY_AUTO_POST_LIMIT = 1;
@@ -198,12 +205,24 @@ export async function GET(request: Request) {
       const nextTopic = pickDifferent(TOPIC_PRESETS, topic);
       const nextStyle = pickDifferent(STYLE_PRESETS, style);
 
+      const randomFlags = savedMeta.random_fields || {};
+      const nextSavedMeta: Partial<PosterMeta> = { ...savedMeta };
+      for (const field of POSTER_RANDOM_FIELDS) {
+        if (randomFlags[field]) {
+          nextSavedMeta[field] = pickDifferent(
+            POSTER_FIELD_PRESETS[field],
+            String(savedMeta[field] || '')
+          );
+        }
+      }
+
       await supabase
         .from('user_configs')
         .update({
           city_index: nextIndex,
           content_topic: nextTopic,
           image_style: nextStyle,
+          poster_meta: nextSavedMeta,
           updated_at: new Date().toISOString(),
         })
         .eq('user_id', config.user_id);

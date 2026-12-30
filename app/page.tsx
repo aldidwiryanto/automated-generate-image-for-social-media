@@ -8,7 +8,10 @@ import {
   DEFAULT_CITIES,
   DEFAULT_POSTER_META,
   LEGACY_DEFAULT_SPEAKER_1,
+  POSTER_FIELD_PRESETS,
+  POSTER_RANDOM_FIELDS,
   type PosterMeta,
+  type PosterRandomField,
   STYLE_PRESETS,
   TOPIC_PRESETS,
   applyCityHashtag,
@@ -68,6 +71,7 @@ export default function HomePage() {
   const [loading, setLoading] = useState(false);
   const [uploadingSpeaker, setUploadingSpeaker] = useState(false);
   const [speakerUploadNote, setSpeakerUploadNote] = useState('');
+  const [spinningField, setSpinningField] = useState<PosterRandomField | null>(null);
   const [autoSaveState, setAutoSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const configLoadedRef = useRef(false);
   const lastSavedSnapshotRef = useRef('');
@@ -202,6 +206,18 @@ export default function HomePage() {
           nextMeta = { ...DEFAULT_POSTER_META, ...config.poster_meta };
           if (!nextMeta.narasumber_1 || nextMeta.narasumber_1.trim() === LEGACY_DEFAULT_SPEAKER_1) {
             nextMeta.narasumber_1 = DEFAULT_POSTER_META.narasumber_1;
+          }
+          if (nextMeta.random_fields) {
+            const randomized: PosterMeta = { ...nextMeta };
+            for (const field of POSTER_RANDOM_FIELDS) {
+              if (nextMeta.random_fields[field]) {
+                randomized[field] = pickDifferent(
+                  POSTER_FIELD_PRESETS[field],
+                  String(nextMeta[field] || '')
+                );
+              }
+            }
+            nextMeta = randomized;
           }
         }
 
@@ -373,6 +389,89 @@ export default function HomePage() {
     setImages([]);
     setLatestPreview(null);
     setStatusMsg('');
+  }
+
+  function handleRandomizePosterField(field: PosterRandomField) {
+    setSpinningField(field);
+    window.setTimeout(() => {
+      setSpinningField((curr) => (curr === field ? null : curr));
+    }, 420);
+
+    setPosterMeta((prev) => {
+      const nextValue = pickDifferent(POSTER_FIELD_PRESETS[field], String(prev[field] || ''));
+      const next: PosterMeta = {
+        ...prev,
+        [field]: nextValue,
+        random_fields: { ...(prev.random_fields || {}), [field]: true },
+      };
+      posterMetaRef.current = next;
+      return next;
+    });
+  }
+
+  function handleEditPosterField(field: PosterRandomField, value: string) {
+    setPosterMeta((prev) => {
+      const next: PosterMeta = {
+        ...prev,
+        [field]: value,
+        random_fields: { ...(prev.random_fields || {}), [field]: false },
+      };
+      posterMetaRef.current = next;
+      return next;
+    });
+  }
+
+  function renderPosterFieldInput({
+    field,
+    label,
+    placeholder,
+    className = '',
+  }: {
+    field: PosterRandomField;
+    label: string;
+    placeholder?: string;
+    className?: string;
+  }) {
+    const inputId = `poster-field-${field}`;
+    const value = String(posterMeta[field] ?? DEFAULT_POSTER_META[field] ?? '');
+    const isSpinning = spinningField === field;
+    return (
+      <div className={`space-y-1 text-xs ${className}`}>
+        <label htmlFor={inputId} className="block font-medium text-zinc-700 dark:text-zinc-300">
+          {label}
+        </label>
+        <div className="relative">
+          <input
+            id={inputId}
+            type="text"
+            value={value}
+            onChange={(e) => handleEditPosterField(field, e.target.value)}
+            placeholder={placeholder}
+            className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 pl-3 pr-9 py-2 text-xs text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-colors"
+          />
+          <button
+            type="button"
+            onClick={() => handleRandomizePosterField(field)}
+            aria-label={`Acak ${label}`}
+            title={`Acak ${label}`}
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 inline-flex h-6 w-6 items-center justify-center rounded text-zinc-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+          >
+            <svg
+              className={`h-3.5 w-3.5 transition-transform duration-300 ${isSpinning ? 'rotate-180' : ''}`}
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <polyline points="21 3 21 9 15 9" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    );
   }
 
   function handleSelectBackgroundMode(mode: 'ai' | 'photo') {
@@ -1360,97 +1459,33 @@ export default function HomePage() {
                   </div>
                 </div>
 
-                <label className="block space-y-1 text-xs sm:col-span-2">
-                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Label Atas</span>
-                  <input
-                    type="text"
-                    value={posterMeta.label_atas ?? DEFAULT_POSTER_META.label_atas ?? ''}
-                    onChange={(e) => setPosterMeta({ ...posterMeta, label_atas: e.target.value })}
-                    placeholder="PROGRAM PELATIHAN & WORKSHOP"
-                    className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs"
-                  />
-                </label>
-                <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Judul Acara (Besar)</span>
-                  <input
-                    type="text"
-                    value={posterMeta.judul_acara}
-                    onChange={(e) => setPosterMeta({ ...posterMeta, judul_acara: e.target.value })}
-                    className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs"
-                  />
-                </label>
-                <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Subjudul</span>
-                  <input
-                    type="text"
-                    value={posterMeta.subjudul}
-                    onChange={(e) => setPosterMeta({ ...posterMeta, subjudul: e.target.value })}
-                    className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs"
-                  />
-                </label>
-                <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Tanggal</span>
-                  <input
-                    type="text"
-                    value={posterMeta.tanggal}
-                    onChange={(e) => setPosterMeta({ ...posterMeta, tanggal: e.target.value })}
-                    className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs"
-                  />
-                </label>
-                <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Waktu / Jam</span>
-                  <input
-                    type="text"
-                    value={posterMeta.jam}
-                    onChange={(e) => setPosterMeta({ ...posterMeta, jam: e.target.value })}
-                    className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs"
-                  />
-                </label>
-                <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Lokasi</span>
-                  <input
-                    type="text"
-                    value={posterMeta.lokasi}
-                    onChange={(e) => setPosterMeta({ ...posterMeta, lokasi: e.target.value })}
-                    className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs"
-                  />
-                </label>
-                <label className="block space-y-1 text-xs">
-                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Contact Person</span>
-                  <input
-                    type="text"
-                    value={posterMeta.kontak}
-                    onChange={(e) => setPosterMeta({ ...posterMeta, kontak: e.target.value })}
-                    className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs"
-                  />
-                </label>
-                <label className="block space-y-1 text-xs sm:col-span-2">
-                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Benefit Peserta (pisahkan koma)</span>
-                  <input
-                    type="text"
-                    value={posterMeta.benefit}
-                    onChange={(e) => setPosterMeta({ ...posterMeta, benefit: e.target.value })}
-                    className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs"
-                  />
-                </label>
-                <label className="block space-y-1 text-xs sm:col-span-2">
-                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Syarat / Info Pendaftaran (pisahkan koma)</span>
-                  <input
-                    type="text"
-                    value={posterMeta.syarat}
-                    onChange={(e) => setPosterMeta({ ...posterMeta, syarat: e.target.value })}
-                    className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs"
-                  />
-                </label>
-                <label className="block space-y-1 text-xs sm:col-span-2">
-                  <span className="font-medium text-zinc-700 dark:text-zinc-300">Footer Penyelenggara</span>
-                  <input
-                    type="text"
-                    value={posterMeta.penyelenggara}
-                    onChange={(e) => setPosterMeta({ ...posterMeta, penyelenggara: e.target.value })}
-                    className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-3 py-2 text-xs"
-                  />
-                </label>
+                {renderPosterFieldInput({
+                  field: 'label_atas',
+                  label: 'Label Atas',
+                  placeholder: 'PROGRAM PELATIHAN & WORKSHOP',
+                  className: 'sm:col-span-2',
+                })}
+                {renderPosterFieldInput({ field: 'judul_acara', label: 'Judul Acara (Besar)' })}
+                {renderPosterFieldInput({ field: 'subjudul', label: 'Subjudul' })}
+                {renderPosterFieldInput({ field: 'tanggal', label: 'Tanggal' })}
+                {renderPosterFieldInput({ field: 'jam', label: 'Waktu / Jam' })}
+                {renderPosterFieldInput({ field: 'lokasi', label: 'Lokasi' })}
+                {renderPosterFieldInput({ field: 'kontak', label: 'Contact Person' })}
+                {renderPosterFieldInput({
+                  field: 'benefit',
+                  label: 'Benefit Peserta (pisahkan koma)',
+                  className: 'sm:col-span-2',
+                })}
+                {renderPosterFieldInput({
+                  field: 'syarat',
+                  label: 'Syarat / Info Pendaftaran (pisahkan koma)',
+                  className: 'sm:col-span-2',
+                })}
+                {renderPosterFieldInput({
+                  field: 'penyelenggara',
+                  label: 'Footer Penyelenggara',
+                  className: 'sm:col-span-2',
+                })}
               </div>
             </details>
 
