@@ -155,7 +155,132 @@ async function buildSpeakerAndShadow(speakerInput: Buffer): Promise<{
   };
 }
 
-const STUDIO_BACKDROP_SVG = `
+export const FRAME_VARIANTS = [
+  'circle',
+  'arch',
+  'diamond',
+  'hexagon',
+  'orbit',
+  'cards',
+  'squircle',
+  'sunburst',
+  'trio',
+  'halo',
+  'minimal',
+] as const;
+
+export type FrameVariant = (typeof FRAME_VARIANTS)[number];
+
+const ACCENT = '#eab308';
+const LINE = '#1d56a8';
+
+function frameMarkup(variant: FrameVariant): string {
+  switch (variant) {
+    case 'arch':
+      return `
+  <path d="M 282 960 L 282 522 A 258 258 0 0 1 798 522 L 798 960" fill="none" stroke="${LINE}" stroke-opacity="0.1" stroke-width="1.5" stroke-dasharray="6 8" />
+  <path d="M 318 960 L 318 522 A 222 222 0 0 1 762 522 L 762 960 Z" fill="url(#archFill)" stroke="${LINE}" stroke-opacity="0.18" stroke-width="2" />
+  <path d="M 318 522 A 222 222 0 0 1 762 522" fill="none" stroke="${ACCENT}" stroke-opacity="0.6" stroke-width="3" stroke-linecap="round" />
+  <circle cx="318" cy="522" r="5" fill="${ACCENT}" fill-opacity="0.9" />
+  <circle cx="762" cy="522" r="5" fill="${ACCENT}" fill-opacity="0.9" />`;
+
+    case 'diamond':
+      return `
+  <rect x="310" y="330" width="460" height="460" rx="64" fill="none" stroke="${LINE}" stroke-opacity="0.1" stroke-width="1.5" stroke-dasharray="6 8" transform="rotate(45 540 560)" />
+  <rect x="340" y="360" width="400" height="400" rx="52" fill="url(#archFill)" stroke="${LINE}" stroke-opacity="0.18" stroke-width="2" transform="rotate(45 540 560)" />
+  <circle cx="540" cy="262" r="6" fill="${ACCENT}" fill-opacity="0.9" />
+  <circle cx="240" cy="560" r="5" fill="${ACCENT}" fill-opacity="0.85" />
+  <circle cx="840" cy="560" r="5" fill="${ACCENT}" fill-opacity="0.85" />`;
+
+    case 'hexagon':
+      return `
+  <polygon points="540,238 808.5,393 808.5,703 540,858 271.5,703 271.5,393" fill="none" stroke="${LINE}" stroke-opacity="0.1" stroke-width="1.5" stroke-dasharray="6 8" stroke-linejoin="round" />
+  <polygon points="540,278 773.8,413 773.8,683 540,818 306.2,683 306.2,413" fill="url(#archFill)" stroke="${LINE}" stroke-opacity="0.18" stroke-width="2" stroke-linejoin="round" />
+  <polyline points="306.2,413 540,278 773.8,413" fill="none" stroke="${ACCENT}" stroke-opacity="0.6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="306.2" cy="413" r="5" fill="${ACCENT}" fill-opacity="0.9" />
+  <circle cx="540" cy="278" r="5" fill="${ACCENT}" fill-opacity="0.9" />
+  <circle cx="773.8" cy="413" r="5" fill="${ACCENT}" fill-opacity="0.9" />`;
+
+    case 'orbit':
+      return `
+  <ellipse cx="540" cy="540" rx="330" ry="118" fill="none" stroke="${LINE}" stroke-opacity="0.16" stroke-width="1.5" transform="rotate(-18 540 540)" />
+  <circle cx="540" cy="540" r="232" fill="url(#archFill)" stroke="${LINE}" stroke-opacity="0.16" stroke-width="2" />
+  <ellipse cx="540" cy="540" rx="330" ry="118" fill="none" stroke="${ACCENT}" stroke-opacity="0.55" stroke-width="2.5" transform="rotate(18 540 540)" />
+  <circle cx="853.8" cy="438" r="5" fill="${LINE}" fill-opacity="0.45" />
+  <circle cx="226.2" cy="438" r="6" fill="${ACCENT}" fill-opacity="0.9" />`;
+
+    case 'cards':
+      return `
+  <rect x="356" y="286" width="420" height="610" rx="40" fill="#dbeafe" fill-opacity="0.35" stroke="${LINE}" stroke-opacity="0.14" stroke-width="2" />
+  <rect x="330" y="310" width="420" height="610" rx="40" fill="url(#archFill)" stroke="${LINE}" stroke-opacity="0.2" stroke-width="2" />
+  <path d="M 330 400 L 330 350 A 40 40 0 0 1 370 310 L 420 310" fill="none" stroke="${ACCENT}" stroke-opacity="0.75" stroke-width="4" stroke-linecap="round" />
+  <path d="M 660 310 L 710 310 A 40 40 0 0 1 750 350 L 750 400" fill="none" stroke="${ACCENT}" stroke-opacity="0.75" stroke-width="4" stroke-linecap="round" />`;
+
+    case 'squircle':
+      return `
+  <rect x="262" y="270" width="556" height="560" rx="190" fill="none" stroke="${LINE}" stroke-opacity="0.1" stroke-width="1.5" stroke-dasharray="6 8" />
+  <rect x="296" y="304" width="488" height="500" rx="160" fill="url(#archFill)" stroke="${LINE}" stroke-opacity="0.18" stroke-width="2" />
+  <path d="M 456 304 L 624 304" fill="none" stroke="${ACCENT}" stroke-opacity="0.7" stroke-width="4" stroke-linecap="round" />
+  <circle cx="440" cy="304" r="4" fill="${ACCENT}" fill-opacity="0.9" />
+  <circle cx="640" cy="304" r="4" fill="${ACCENT}" fill-opacity="0.9" />`;
+
+    case 'sunburst': {
+      const rayCount = 28;
+      const rays = Array.from({ length: rayCount }, (_, i) => {
+        const angle = (i / rayCount) * Math.PI * 2;
+        const x1 = (540 + Math.cos(angle) * 262).toFixed(1);
+        const y1 = (530 + Math.sin(angle) * 262).toFixed(1);
+        const x2 = (540 + Math.cos(angle) * 430).toFixed(1);
+        const y2 = (530 + Math.sin(angle) * 430).toFixed(1);
+        const strong = i % 2 === 0;
+        return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${LINE}" stroke-opacity="${strong ? 0.12 : 0.06}" stroke-width="${strong ? 3 : 2}" stroke-linecap="round" />`;
+      }).join('\n  ');
+      return `
+  ${rays}
+  <circle cx="540" cy="530" r="240" fill="url(#archFill)" stroke="${LINE}" stroke-opacity="0.18" stroke-width="2" />
+  <circle cx="540" cy="530" r="252" fill="none" stroke="${ACCENT}" stroke-opacity="0.45" stroke-width="2" stroke-dasharray="2 10" stroke-linecap="round" />`;
+    }
+
+    case 'trio':
+      return `
+  <circle cx="392" cy="610" r="150" fill="#ffffff" fill-opacity="0.35" stroke="${LINE}" stroke-opacity="0.12" stroke-width="1.5" />
+  <circle cx="688" cy="610" r="150" fill="#ffffff" fill-opacity="0.35" stroke="${LINE}" stroke-opacity="0.12" stroke-width="1.5" />
+  <circle cx="540" cy="520" r="236" fill="url(#archFill)" stroke="${LINE}" stroke-opacity="0.18" stroke-width="2" />
+  <path d="M 335.6 402 A 236 236 0 0 1 744.4 402" fill="none" stroke="${ACCENT}" stroke-opacity="0.6" stroke-width="3" stroke-linecap="round" />
+  <circle cx="335.6" cy="402" r="5" fill="${ACCENT}" fill-opacity="0.9" />
+  <circle cx="744.4" cy="402" r="5" fill="${ACCENT}" fill-opacity="0.9" />`;
+
+    case 'halo':
+      return `
+  <circle cx="540" cy="540" r="262" fill="none" stroke="url(#haloRing)" stroke-width="30" />
+  <circle cx="540" cy="540" r="238" fill="url(#archFill)" stroke="#ffffff" stroke-opacity="0.7" stroke-width="2" />
+  <circle cx="258.1" cy="437.4" r="5" fill="${ACCENT}" fill-opacity="0.9" />
+  <circle cx="390" cy="280.2" r="4" fill="${ACCENT}" fill-opacity="0.8" />
+  <circle cx="690" cy="280.2" r="4" fill="${ACCENT}" fill-opacity="0.8" />
+  <circle cx="821.9" cy="437.4" r="5" fill="${ACCENT}" fill-opacity="0.9" />`;
+
+    case 'minimal':
+      return `
+  <line x1="168" y1="312" x2="168" y2="790" stroke="${LINE}" stroke-opacity="0.14" stroke-width="2" stroke-linecap="round" />
+  <line x1="912" y1="312" x2="912" y2="790" stroke="${LINE}" stroke-opacity="0.14" stroke-width="2" stroke-linecap="round" />
+  <path d="M 168 352 L 168 312 L 208 312" fill="none" stroke="${ACCENT}" stroke-opacity="0.75" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M 872 312 L 912 312 L 912 352" fill="none" stroke="${ACCENT}" stroke-opacity="0.75" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="168" cy="550" r="4" fill="${ACCENT}" fill-opacity="0.85" />
+  <circle cx="912" cy="550" r="4" fill="${ACCENT}" fill-opacity="0.85" />`;
+
+    case 'circle':
+    default:
+      return `
+  <circle cx="540" cy="542" r="286" fill="none" stroke="${LINE}" stroke-opacity="0.1" stroke-width="1.5" stroke-dasharray="6 8" />
+  <circle cx="540" cy="542" r="246" fill="url(#archFill)" stroke="${LINE}" stroke-opacity="0.18" stroke-width="2" />
+  <path d="M 328 416 A 246 246 0 0 1 752 416" fill="none" stroke="${ACCENT}" stroke-opacity="0.6" stroke-width="3" stroke-linecap="round" />
+  <circle cx="328" cy="416" r="5" fill="${ACCENT}" fill-opacity="0.9" />
+  <circle cx="752" cy="416" r="5" fill="${ACCENT}" fill-opacity="0.9" />`;
+  }
+}
+
+function buildStudioBackdropSvg(variant: FrameVariant): string {
+  return `
 <svg width="1080" height="1350" viewBox="0 0 1080 1350" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <linearGradient id="topWash" x1="0" y1="0" x2="0" y2="1">
@@ -177,28 +302,42 @@ const STUDIO_BACKDROP_SVG = `
       <stop offset="0%" stop-color="#ffffff" stop-opacity="0.66" />
       <stop offset="100%" stop-color="#dbeafe" stop-opacity="0.3" />
     </linearGradient>
+    <linearGradient id="haloRing" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#93c5fd" stop-opacity="0.85" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+    </linearGradient>
   </defs>
 
   <rect x="0" y="0" width="1080" height="350" fill="url(#topWash)" />
   <rect x="0" y="150" width="1080" height="830" fill="url(#studioKey)" />
-
-  <circle cx="540" cy="542" r="286" fill="none" stroke="#1d56a8" stroke-opacity="0.1" stroke-width="1.5" stroke-dasharray="6 8" />
-  <circle cx="540" cy="542" r="246" fill="url(#archFill)" stroke="#1d56a8" stroke-opacity="0.18" stroke-width="2" />
-  <path d="M 328 416 A 246 246 0 0 1 752 416" fill="none" stroke="#eab308" stroke-opacity="0.6" stroke-width="3" stroke-linecap="round" />
-  <circle cx="328" cy="416" r="5" fill="#eab308" fill-opacity="0.9" />
-  <circle cx="752" cy="416" r="5" fill="#eab308" fill-opacity="0.9" />
+${frameMarkup(variant)}
 
   <rect x="0" y="750" width="1080" height="600" fill="url(#bottomWash)" />
 </svg>
 `;
+}
+
+let lastFrameVariant: FrameVariant | null = null;
+
+function pickFrameVariant(): FrameVariant {
+  const pool = lastFrameVariant
+    ? FRAME_VARIANTS.filter((v) => v !== lastFrameVariant)
+    : FRAME_VARIANTS;
+  const chosen = pool[Math.floor(Math.random() * pool.length)];
+  lastFrameVariant = chosen;
+  return chosen;
+}
 
 export async function renderPosterOverlay({
   backgroundBuffer,
   meta,
+  frameVariant,
 }: {
   backgroundBuffer: Buffer;
   meta: PosterMeta;
-}): Promise<{ buffer: Buffer; mimeType: string }> {
+  frameVariant?: FrameVariant;
+}): Promise<{ buffer: Buffer; mimeType: string; frameVariant: FrameVariant }> {
+  const activeFrame = frameVariant ?? pickFrameVariant();
   const [speakerRaw, fonts] = await Promise.all([
     loadSpeakerBuffer(meta.foto_narasumber),
     loadPosterFonts(),
@@ -211,7 +350,7 @@ export async function renderPosterOverlay({
   const speakerTop = Math.max(236, speakerBottom - spkH);
   const speakerLeft = Math.round((1080 - spkW) / 2);
 
-  const studioOverlayPng = await sharp(Buffer.from(STUDIO_BACKDROP_SVG))
+  const studioOverlayPng = await sharp(Buffer.from(buildStudioBackdropSvg(activeFrame)))
     .png()
     .toBuffer();
 
@@ -726,5 +865,5 @@ export async function renderPosterOverlay({
   const pngBuffer = Buffer.from(await response.arrayBuffer());
   const jpegBuffer = await sharp(pngBuffer).jpeg({ quality: 92, mozjpeg: true }).toBuffer();
 
-  return { buffer: jpegBuffer, mimeType: 'image/jpeg' };
+  return { buffer: jpegBuffer, mimeType: 'image/jpeg', frameVariant: activeFrame };
 }
