@@ -400,7 +400,8 @@ export default function HomePage() {
         file,
         (label) => {
           if (uploadRunIdRef.current === runId) setSpeakerUploadNote(label);
-        }
+        },
+        controller.signal
       );
       if (uploadRunIdRef.current !== runId) return;
 

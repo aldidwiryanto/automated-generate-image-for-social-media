@@ -61,13 +61,68 @@ async function detectTransparentBackground(file: File): Promise<boolean> {
   }
 }
 
+function runWorkerBackgroundRemoval(
+  inputBlob: Blob,
+  onProgress?: CutoutProgressCallback,
+  signal?: AbortSignal
+): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Upload dibatalkan.', 'AbortError'));
+      return;
+    }
+
+    const worker = new Worker(new URL('./bgRemovalWorker.ts', import.meta.url), {
+      type: 'module',
+    });
+
+    const cleanup = () => {
+      signal?.removeEventListener('abort', handleAbort);
+      worker.terminate();
+    };
+
+    const handleAbort = () => {
+      cleanup();
+      reject(new DOMException('Upload dibatalkan.', 'AbortError'));
+    };
+
+    signal?.addEventListener('abort', handleAbort, { once: true });
+
+    worker.onmessage = (
+      event: MessageEvent<
+        | { type: 'progress'; label: string; percent: number | null }
+        | { type: 'done'; blob: Blob }
+        | { type: 'error'; message: string }
+      >
+    ) => {
+      const msg = event.data;
+      if (msg.type === 'progress') {
+        onProgress?.(msg.label, msg.percent);
+      } else if (msg.type === 'done') {
+        cleanup();
+        resolve(msg.blob);
+      } else if (msg.type === 'error') {
+        cleanup();
+        reject(new Error(msg.message));
+      }
+    };
+
+    worker.onerror = (err) => {
+      cleanup();
+      reject(new Error(err.message || 'Worker AI gagal dijalankan.'));
+    };
+
+    worker.postMessage({ blob: inputBlob });
+  });
+}
+
 export async function removePhotoBackgroundClient(
   file: File,
-  onProgress?: CutoutProgressCallback
+  onProgress?: CutoutProgressCallback,
+  signal?: AbortSignal
 ): Promise<{ blob: Blob; originalBlob: Blob | null; skippedAi: boolean }> {
   const alreadyCutout = await detectTransparentBackground(file);
   if (alreadyCutout) {
-    // Cap huge already-transparent PNGs so upload always stays safely under Vercel's 4.5 MB limit
     try {
       const canvas = await decodeToCanvas(file, 1280);
       const capped = await canvasToBlob(canvas, 'image/png', 1);
@@ -77,8 +132,11 @@ export async function removePhotoBackgroundClient(
     }
   }
 
+  if (signal?.aborted) {
+    throw new DOMException('Upload dibatalkan.', 'AbortError');
+  }
+
   onProgress?.('Menyiapkan foto...', 5);
-  // Decode once so cutout mask and original backdrop share exact pixel dimensions & orientation
   const normalizedCanvas = await decodeToCanvas(file, 1280);
   const [preparedPng, normalizedOrigJpg] = await Promise.all([
     canvasToBlob(normalizedCanvas, 'image/png', 1),
@@ -88,29 +146,19 @@ export async function removePhotoBackgroundClient(
   const aiInput = preparedPng || file;
 
   onProgress?.('Memuat model AI pemotong background...', 10);
-  const { removeBackground } = await import('@imgly/background-removal');
 
-  const resultBlob = await removeBackground(aiInput, {
-    model: 'isnet_fp16',
-    device: 'cpu',
-    rescale: true,
-    output: {
-      format: 'image/png',
-      quality: 1,
-    },
-    progress: (key, current, total) => {
-      if (!onProgress) return;
-      const pct = total > 0 ? Math.min(99, Math.round((current / total) * 100)) : null;
-      if (key.startsWith('fetch:')) {
-        onProgress(
-          pct !== null ? `Mengunduh model AI (${pct}%)...` : 'Mengunduh model AI...',
-          pct
-        );
-      } else if (key.startsWith('compute:')) {
-        onProgress('AI sedang memotong background dengan rapi...', pct);
-      }
-    },
-  });
+  let resultBlob: Blob;
+  if (typeof Worker !== 'undefined') {
+    resultBlob = await runWorkerBackgroundRemoval(aiInput, onProgress, signal);
+  } else {
+    const { removeBackground } = await import('@imgly/background-removal');
+    resultBlob = await removeBackground(aiInput, {
+      model: 'isnet_fp16',
+      device: 'cpu',
+      rescale: true,
+      output: { format: 'image/png', quality: 1 },
+    });
+  }
 
   return {
     blob: resultBlob,
