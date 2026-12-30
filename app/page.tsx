@@ -72,7 +72,6 @@ export default function HomePage() {
   const [uploadingSpeaker, setUploadingSpeaker] = useState(false);
   const [speakerUploadNote, setSpeakerUploadNote] = useState('');
   const [spinningField, setSpinningField] = useState<PosterRandomField | null>(null);
-  const [autoSaveState, setAutoSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const configLoadedRef = useRef(false);
   const lastSavedSnapshotRef = useRef('');
   const posterMetaRef = useRef<PosterMeta>(DEFAULT_POSTER_META);
@@ -354,7 +353,6 @@ export default function HomePage() {
     const snapshot = JSON.stringify(payload);
     if (snapshot === lastSavedSnapshotRef.current) return;
 
-    setAutoSaveState('saving');
     const timer = window.setTimeout(async () => {
       try {
         const res = await fetch('/api/config', {
@@ -364,12 +362,9 @@ export default function HomePage() {
         });
         if (res.ok) {
           lastSavedSnapshotRef.current = snapshot;
-          setAutoSaveState('saved');
-        } else {
-          setAutoSaveState('error');
         }
       } catch {
-        setAutoSaveState('error');
+        // Silent retry on next change
       }
     }, 700);
 
@@ -383,7 +378,6 @@ export default function HomePage() {
     configLoadedRef.current = false;
     setConfigLoaded(false);
     lastSavedSnapshotRef.current = '';
-    setAutoSaveState('idle');
     setAccessToken(null);
     setUserEmail(null);
     setImages([]);
@@ -567,7 +561,6 @@ export default function HomePage() {
       });
       if (saveRes.ok) {
         lastSavedSnapshotRef.current = saveSnapshot;
-        setAutoSaveState('saved');
       }
 
       notify(
@@ -616,10 +609,8 @@ export default function HomePage() {
           schedule_hour: scheduleHour,
           poster_meta: posterMeta,
         });
-        setAutoSaveState('saved');
         notify('Pengaturan visual berhasil disimpan.', 'ok');
       } else {
-        setAutoSaveState('error');
         notify(data.error || 'Gagal menyimpan pengaturan.', 'err');
       }
     } finally {
@@ -1542,23 +1533,6 @@ export default function HomePage() {
               </svg>
               {loading ? 'Memproses...' : 'Generate Gambar Sekarang'}
             </button>
-            {autoSaveState !== 'idle' && (
-              <span
-                className={`text-[11px] font-medium ${
-                  autoSaveState === 'saving'
-                    ? 'text-blue-600 dark:text-blue-400'
-                    : autoSaveState === 'error'
-                    ? 'text-rose-600 dark:text-rose-400'
-                    : 'text-emerald-600 dark:text-emerald-400'
-                }`}
-              >
-                {autoSaveState === 'saving'
-                  ? 'Menyimpan otomatis...'
-                  : autoSaveState === 'error'
-                  ? 'Gagal simpan otomatis'
-                  : 'Tersimpan otomatis'}
-              </span>
-            )}
           </div>
         </form>
 
