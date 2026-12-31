@@ -1,5 +1,10 @@
 import { NextResponse } from 'next/server';
-import { buildSmartCaption, generateCaption, generateImage } from '@/lib/gemini';
+import {
+  buildSmartCaption,
+  editPosterWithGemini,
+  generateCaption,
+  generateImage,
+} from '@/lib/gemini';
 import {
   DEFAULT_POSTER_META,
   LEGACY_DEFAULT_SPEAKER_1,
@@ -102,31 +107,83 @@ export async function POST(request: Request) {
     const wantPhotoBg =
       posterMeta.background_mode === 'photo' && Boolean(posterMeta.foto_background_asli);
 
-    const bgPromise = resolvedTemplate.customTemplate
-      ? loadOriginalPhotoBackdrop(resolvedTemplate.customTemplate.image_url).then(async (buf) => {
-          if (buf) return { buffer: buf, isPhotoBackdrop: false };
-          const aiBg = await generateImage({ topic, style, city });
-          return { buffer: aiBg.buffer, isPhotoBackdrop: false };
-        })
-      : wantPhotoBg
-      ? loadOriginalPhotoBackdrop(posterMeta.foto_background_asli).then(async (buf) => {
-          if (buf) return { buffer: buf, isPhotoBackdrop: true };
-          const aiBg = await generateImage({ topic, style, city });
-          return { buffer: aiBg.buffer, isPhotoBackdrop: false };
-        })
-      : generateImage({ topic, style, city }).then((aiBg) => ({
-          buffer: aiBg.buffer,
-          isPhotoBackdrop: false,
-        }));
+    let finalPoster: { buffer: Buffer; mimeType: string; templateId: string } | null = null;
+    let editNotice = '';
 
-    const [bgResolved, caption] = await Promise.all([bgPromise, captionPromise]);
+    // When a custom template is selected and Gemini API key is configured, edit the EXACT
+    // unmodified template in-place with Gemini native image editing (Nano Banana) so layout,
+    // fonts, cards, gradients, and logos stay 100% faithful.
+    if (resolvedTemplate.customTemplate && geminiApiKey) {
+      const tplSourceUrl =
+        resolvedTemplate.customTemplate.original_image_url ||
+        resolvedTemplate.customTemplate.image_url;
+      const [tplBuf, spk1Buf, spk2Buf] = await Promise.all([
+        loadOriginalPhotoBackdrop(tplSourceUrl),
+        posterMeta.foto_narasumber && posterMeta.foto_narasumber !== 'none'
+          ? loadOriginalPhotoBackdrop(posterMeta.foto_narasumber)
+          : Promise.resolve(null),
+        posterMeta.jumlah_narasumber === 2 &&
+        posterMeta.foto_narasumber_2 &&
+        posterMeta.foto_narasumber_2 !== 'none'
+          ? loadOriginalPhotoBackdrop(posterMeta.foto_narasumber_2)
+          : Promise.resolve(null),
+      ]);
 
-    const finalPoster = await renderPosterOverlay({
-      backgroundBuffer: bgResolved.buffer,
-      meta: posterMeta,
-      templateOverride: resolvedTemplate.templateId,
-      isPhotoBackdrop: bgResolved.isPhotoBackdrop,
-    });
+      if (tplBuf) {
+        try {
+          const edited = await editPosterWithGemini({
+            apiKey: geminiApiKey,
+            templateBuffer: tplBuf,
+            speaker1Buffer: spk1Buf,
+            speaker2Buffer: spk2Buf,
+            meta: posterMeta,
+          });
+          finalPoster = {
+            buffer: edited.buffer,
+            mimeType: edited.mimeType,
+            templateId: resolvedTemplate.templateId,
+          };
+        } catch (editErr) {
+          const errMsg = editErr instanceof Error ? editErr.message : 'Gagal edit AI';
+          console.warn('[generate-image] Gemini template edit fallback:', errMsg);
+          editNotice = `Mode kloning presisi Gemini belum aktif (${errMsg.slice(0, 120)}), memakai render standar.`;
+        }
+      }
+    } else if (resolvedTemplate.customTemplate && !geminiApiKey) {
+      editNotice =
+        'Isi Google Gemini API Key agar template kustom bisa dikloning sama persis (font, kartu, dan efek asli).';
+    }
+
+    let caption: string;
+    if (finalPoster) {
+      caption = await captionPromise;
+    } else {
+      const bgPromise = resolvedTemplate.customTemplate
+        ? loadOriginalPhotoBackdrop(resolvedTemplate.customTemplate.image_url).then(async (buf) => {
+            if (buf) return { buffer: buf, isPhotoBackdrop: false };
+            const aiBg = await generateImage({ topic, style, city });
+            return { buffer: aiBg.buffer, isPhotoBackdrop: false };
+          })
+        : wantPhotoBg
+        ? loadOriginalPhotoBackdrop(posterMeta.foto_background_asli).then(async (buf) => {
+            if (buf) return { buffer: buf, isPhotoBackdrop: true };
+            const aiBg = await generateImage({ topic, style, city });
+            return { buffer: aiBg.buffer, isPhotoBackdrop: false };
+          })
+        : generateImage({ topic, style, city }).then((aiBg) => ({
+            buffer: aiBg.buffer,
+            isPhotoBackdrop: false,
+          }));
+
+      const [bgResolved, resolvedCaption] = await Promise.all([bgPromise, captionPromise]);
+      caption = resolvedCaption;
+      finalPoster = await renderPosterOverlay({
+        backgroundBuffer: bgResolved.buffer,
+        meta: posterMeta,
+        templateOverride: resolvedTemplate.templateId,
+        isPhotoBackdrop: bgResolved.isPhotoBackdrop,
+      });
+    }
 
     const filePath = `${user.id}/poster-${today}-${Date.now()}.jpg`;
     const { error: uploadError } = await supabase.storage
@@ -178,6 +235,7 @@ export async function POST(request: Request) {
       imageUrl,
       imageDataUrl,
       imagePrompt: `${posterMeta.judul_acara}: ${posterMeta.subjudul}`,
+      ...(editNotice ? { notice: editNotice } : {}),
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Gagal generate poster & caption.';

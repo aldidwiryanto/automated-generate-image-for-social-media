@@ -825,7 +825,13 @@ export default function HomePage() {
 
   async function handleGenerateImage() {
     setLoading(true);
-    notify('Sedang generate gambar baru (gratis via Pollinations.ai)...', 'info');
+    const isCustomTpl = (posterMeta.template_id || '').startsWith('custom:');
+    notify(
+      isCustomTpl && geminiKey.trim()
+        ? 'Sedang mengkloning template kustom dengan AI Gemini (mengganti foto & teks)...'
+        : 'Sedang generate poster baru...',
+      'info'
+    );
     try {
       const res = await fetch('/api/generate-image', {
         method: 'POST',
@@ -852,7 +858,11 @@ export default function HomePage() {
         prompt: data.imagePrompt,
       });
       if (data.caption) setIgCaption(data.caption);
-      notify('Poster & caption berhasil dibuat!', 'ok');
+      if (data.notice) {
+        notify(`Poster dibuat. ${data.notice}`, 'info');
+      } else {
+        notify('Poster & caption berhasil dibuat!', 'ok');
+      }
       await refreshLogs();
     } finally {
       setLoading(false);
@@ -1510,7 +1520,7 @@ export default function HomePage() {
 
             <label className="block space-y-1.5 text-sm">
               <span className="font-medium text-zinc-800 dark:text-zinc-200 text-xs">
-                Google Gemini API Key (Opsional, untuk caption AI otomatis)
+                Google Gemini API Key (untuk caption AI &amp; kloning template kustom sama persis)
               </span>
               <input
                 type="password"

@@ -1,8 +1,6 @@
 import { NextResponse } from 'next/server';
-import sharp from 'sharp';
 import { processUploadedTemplate } from '@/lib/cutoutRefine';
-import { renderPosterOverlay } from '@/lib/posterTemplate';
-import { DEFAULT_POSTER_META, type CustomPosterTemplate } from '@/lib/presets';
+import type { CustomPosterTemplate } from '@/lib/presets';
 import { getSupabaseAdmin, getUserFromRequest } from '@/lib/supabase';
 
 export const maxDuration = 60;
@@ -49,13 +47,42 @@ export async function POST(request: Request) {
     const stamp = Date.now();
     const id = `tpl-${stamp}`;
     const fullPath = `${user.id}/templates/${id}.jpg`;
+    const origPath = `${user.id}/templates/${id}-orig.jpg`;
     const thumbPath = `${user.id}/templates/${id}-thumb.jpg`;
 
-    const templateBase: CustomPosterTemplate = {
+    const [fullUpload, origUpload, thumbUpload] = await Promise.all([
+      supabase.storage.from('social-images').upload(fullPath, processed.fullBuffer, {
+        contentType: 'image/jpeg',
+        upsert: true,
+      }),
+      supabase.storage.from('social-images').upload(origPath, processed.originalFittedBuffer, {
+        contentType: 'image/jpeg',
+        upsert: true,
+      }),
+      supabase.storage.from('social-images').upload(thumbPath, processed.thumbBuffer, {
+        contentType: 'image/jpeg',
+        upsert: true,
+      }),
+    ]);
+
+    if (fullUpload.error) {
+      throw new Error(`Gagal menyimpan template: ${fullUpload.error.message}`);
+    }
+
+    const { data: fullUrlData } = supabase.storage.from('social-images').getPublicUrl(fullPath);
+    const origUrl = origUpload.error
+      ? fullUrlData.publicUrl
+      : supabase.storage.from('social-images').getPublicUrl(origPath).data.publicUrl;
+    const previewUrl = thumbUpload.error
+      ? origUrl
+      : supabase.storage.from('social-images').getPublicUrl(thumbPath).data.publicUrl;
+
+    const template: CustomPosterTemplate = {
       id,
       name: sanitizeTemplateName(rawName || original.name, 1),
-      image_url: '',
-      preview_url: '',
+      image_url: fullUrlData.publicUrl,
+      original_image_url: origUrl,
+      preview_url: previewUrl,
       fit_mode: processed.fitMode,
       original_size: processed.originalSize,
       person_removed: processed.personRemoved,
@@ -70,57 +97,6 @@ export async function POST(request: Request) {
       accent_hex: processed.accentHex,
       bottom_style: processed.bottomStyle,
       created_at: new Date().toISOString(),
-    };
-
-    // Render a real, razor-sharp 400x500 poster preview using the cleaned template & extracted brand colors
-    let realPreviewThumb = processed.thumbBuffer;
-    try {
-      const previewPoster = await renderPosterOverlay({
-        backgroundBuffer: processed.fullBuffer,
-        meta: {
-          ...DEFAULT_POSTER_META,
-          label_atas: 'PELATIHAN SKILL SIAP KERJA',
-          judul_acara: 'MASTERCLASS AI',
-          subjudul: 'Pelatihan Digital Marketing & Konten Promosi',
-          narasumber_1: 'Nama Narasumber | Pemateri',
-          foto_narasumber: 'none',
-          template_id: `custom:${id}`,
-          custom_templates: [templateBase],
-        },
-        templateOverride: `custom:${id}`,
-      });
-      realPreviewThumb = await sharp(previewPoster.buffer)
-        .resize(400, 500, { fit: 'cover', kernel: 'lanczos3' })
-        .jpeg({ quality: 86, mozjpeg: true })
-        .toBuffer();
-    } catch {
-      // Fall back to cleaned raw thumbnail if preview render fails
-    }
-
-    const [fullUpload, thumbUpload] = await Promise.all([
-      supabase.storage.from('social-images').upload(fullPath, processed.fullBuffer, {
-        contentType: 'image/jpeg',
-        upsert: true,
-      }),
-      supabase.storage.from('social-images').upload(thumbPath, realPreviewThumb, {
-        contentType: 'image/jpeg',
-        upsert: true,
-      }),
-    ]);
-
-    if (fullUpload.error) {
-      throw new Error(`Gagal menyimpan template: ${fullUpload.error.message}`);
-    }
-
-    const { data: fullUrlData } = supabase.storage.from('social-images').getPublicUrl(fullPath);
-    const previewUrl = thumbUpload.error
-      ? fullUrlData.publicUrl
-      : supabase.storage.from('social-images').getPublicUrl(thumbPath).data.publicUrl;
-
-    const template: CustomPosterTemplate = {
-      ...templateBase,
-      image_url: fullUrlData.publicUrl,
-      preview_url: previewUrl,
     };
 
     return NextResponse.json({

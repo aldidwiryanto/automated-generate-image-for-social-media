@@ -479,6 +479,7 @@ export async function removeSubjectFromBackdrop(
 
 export interface ProcessedTemplateResult {
   fullBuffer: Buffer;
+  originalFittedBuffer: Buffer;
   thumbBuffer: Buffer;
   fitMode: 'exact' | 'contain';
   isExact4x5: boolean;
@@ -1177,24 +1178,24 @@ export async function processUploadedTemplate(
   }
 
   let fullBuffer: Buffer;
+  let originalFittedBuffer: Buffer;
   let fitMode: 'exact' | 'contain';
 
-  if (isExact4x5) {
-    fitMode = 'exact';
-    fullBuffer = await sharp(workingBuf)
-      .resize(1080, 1350, { fit: 'fill', kernel: 'lanczos3' })
-      .jpeg({ quality: 92, mozjpeg: true })
-      .toBuffer();
-  } else {
-    fitMode = 'contain';
+  const fitTo4x5 = async (input: Buffer): Promise<Buffer> => {
+    if (isExact4x5) {
+      return sharp(input)
+        .resize(1080, 1350, { fit: 'fill', kernel: 'lanczos3' })
+        .jpeg({ quality: 92, mozjpeg: true })
+        .toBuffer();
+    }
     const [blurredCanvas, fittedTemplate] = await Promise.all([
-      sharp(workingBuf)
+      sharp(input)
         .resize(1080, 1350, { fit: 'cover', position: 'center' })
         .blur(28)
         .modulate({ brightness: 0.96, saturation: 0.92 })
         .png()
         .toBuffer(),
-      sharp(workingBuf)
+      sharp(input)
         .resize(1080, 1350, { fit: 'inside', kernel: 'lanczos3' })
         .png()
         .toBuffer({ resolveWithObject: true }),
@@ -1203,11 +1204,15 @@ export async function processUploadedTemplate(
     const left = Math.round((1080 - fittedTemplate.info.width) / 2);
     const top = Math.round((1350 - fittedTemplate.info.height) / 2);
 
-    fullBuffer = await sharp(blurredCanvas)
+    return sharp(blurredCanvas)
       .composite([{ input: fittedTemplate.data, left, top }])
       .jpeg({ quality: 92, mozjpeg: true })
       .toBuffer();
-  }
+  };
+
+  fitMode = isExact4x5 ? 'exact' : 'contain';
+  originalFittedBuffer = await fitTo4x5(oriented);
+  fullBuffer = personRemoved ? await fitTo4x5(workingBuf) : Buffer.from(originalFittedBuffer);
 
   const [topZone, midZone, bottomZone] = await Promise.all([
     analyzeTemplateZone(fullBuffer, 0, 310),
@@ -1215,10 +1220,9 @@ export async function processUploadedTemplate(
     analyzeTemplateZone(fullBuffer, 840, 510),
   ]);
 
-  const palette = await extractTemplateBrandPalette(fullBuffer, midZone.bgHex);
+  const palette = await extractTemplateBrandPalette(originalFittedBuffer, midZone.bgHex);
 
-  // Scrub old text/logos/cards directly out of the saved template background while preserving
-  // the crisp middle texture and subtle brand-colored top corner atmosphere
+  // Scrub old text/logos/cards out of fallback fullBuffer while keeping originalFittedBuffer 100% intact
   if (topZone.hasContent || bottomZone.hasContent) {
     const scrubSvg = buildTemplateZoneScrubSvg({
       scrubTop: topZone.hasContent,
@@ -1234,13 +1238,15 @@ export async function processUploadedTemplate(
       .toBuffer();
   }
 
-  const thumbBuffer = await sharp(fullBuffer)
+  // Thumbnail shows the user's exact uploaded template design (4:5 or Muat Utuh) clearly
+  const thumbBuffer = await sharp(originalFittedBuffer)
     .resize(400, 500, { fit: 'cover', kernel: 'lanczos3' })
     .jpeg({ quality: 86, mozjpeg: true })
     .toBuffer();
 
   return {
     fullBuffer,
+    originalFittedBuffer,
     thumbBuffer,
     fitMode,
     isExact4x5,

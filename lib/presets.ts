@@ -9,6 +9,7 @@ export interface CustomPosterTemplate {
   id: string;
   name: string;
   image_url: string;
+  original_image_url?: string;
   preview_url: string;
   fit_mode: 'exact' | 'contain';
   original_size?: string;
