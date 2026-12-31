@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   AnimatedEyeButton,
   GlideTabs,
@@ -227,11 +228,72 @@ export default function HomePage() {
     });
   }
 
-  function toggleTheme() {
+  function toggleTheme(e?: React.MouseEvent<HTMLButtonElement>) {
     const next = !isDark;
-    setIsDark(next);
-    document.documentElement.classList.toggle('dark', next);
-    localStorage.setItem('studio-theme', next ? 'dark' : 'light');
+    const applyTheme = () => {
+      flushSync(() => {
+        setIsDark(next);
+      });
+      document.documentElement.classList.toggle('dark', next);
+      localStorage.setItem('studio-theme', next ? 'dark' : 'light');
+    };
+
+    const doc = document as Document & {
+      startViewTransition?: (cb: () => void) => {
+        ready: Promise<void>;
+        finished: Promise<void>;
+      };
+    };
+
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (!doc.startViewTransition || prefersReduced || !e?.currentTarget) {
+      applyTheme();
+      return;
+    }
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+    const endRadius = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y)
+    );
+
+    document.documentElement.classList.add('theme-transitioning');
+    const transition = doc.startViewTransition(() => {
+      applyTheme();
+    });
+
+    transition.ready
+      .then(() => {
+        document.documentElement.animate(
+          {
+            clipPath: [
+              `circle(0px at ${x}px ${y}px)`,
+              `circle(${endRadius}px at ${x}px ${y}px)`,
+            ],
+          },
+          {
+            duration: 580,
+            easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+            pseudoElement: '::view-transition-new(root)',
+          }
+        );
+      })
+      .catch(() => {
+        // Fallback safely if transition is interrupted
+      });
+
+    transition.finished
+      .catch(() => {
+        // Ignore abort on rapid re-toggle
+      })
+      .finally(() => {
+        document.documentElement.classList.remove('theme-transitioning');
+      });
   }
 
   function authHeaders(tokenOverride?: string | null): HeadersInit {
@@ -1085,10 +1147,10 @@ export default function HomePage() {
   const themeToggleButton = (
     <button
       type="button"
-      onClick={toggleTheme}
+      onClick={(e) => toggleTheme(e)}
       aria-label={isDark ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
       title={isDark ? 'Mode terang' : 'Mode gelap'}
-      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+      className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white/90 dark:bg-zinc-900/90 backdrop-blur-sm shadow-xs text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-95 transition-all cursor-pointer"
     >
       {isDark ? (
         <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -1114,7 +1176,7 @@ export default function HomePage() {
   if (!accessToken) {
     return (
       <main className="relative min-h-screen bg-[#fafafa] dark:bg-[#09090b] text-zinc-900 dark:text-zinc-100 flex flex-col items-center justify-center px-5 py-12 transition-colors">
-        <div className="fixed top-5 right-5">{themeToggleButton}</div>
+        <div className="fixed top-5 right-5 z-40">{themeToggleButton}</div>
 
         <div className="w-full max-w-[420px] space-y-6">
           {/* Brand Header */}
@@ -1319,8 +1381,9 @@ export default function HomePage() {
   });
 
   return (
-    <main className="min-h-screen bg-[#fafafa] dark:bg-[#09090b] text-zinc-900 dark:text-zinc-100 transition-colors">
-      <div className="max-w-4xl mx-auto px-5 py-8 md:py-10 space-y-6">
+    <main className="relative min-h-screen bg-[#fafafa] dark:bg-[#09090b] text-zinc-900 dark:text-zinc-100 transition-colors">
+      <div className="fixed top-5 right-5 z-40">{themeToggleButton}</div>
+      <div className="max-w-4xl mx-auto px-5 pt-16 pb-8 lg:py-10 space-y-6">
         {/* Header */}
         <header className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-5">
           <div>
@@ -1336,12 +1399,11 @@ export default function HomePage() {
               <span className="h-2 w-2 rounded-full bg-emerald-500" />
               Hari ini: {todayCount} / {DAILY_IMAGE_LIMIT}
             </span>
-            {themeToggleButton}
             <button
               type="button"
               onClick={handleLogout}
               title={userEmail ? `Keluar (${userEmail})` : 'Keluar'}
-              className="inline-flex h-8 items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 dark:hover:bg-rose-950/50 dark:hover:text-rose-300 dark:hover:border-rose-900/60 transition-colors"
+              className="inline-flex h-8 items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-2.5 text-xs font-medium text-zinc-600 dark:text-zinc-300 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 dark:hover:bg-rose-950/50 dark:hover:text-rose-300 dark:hover:border-rose-900/60 transition-colors cursor-pointer"
             >
               Keluar
             </button>
