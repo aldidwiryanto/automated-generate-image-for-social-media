@@ -36,3 +36,150 @@ body {
     transform: translateY(0);
   }
 }
+
+/* 05. Skeleton Handoff shimmer */
+@keyframes uiSkeletonShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.ui-skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+  background-color: rgba(228, 228, 231, 0.72);
+}
+
+.dark .ui-skeleton-shimmer {
+  background-color: rgba(39, 39, 42, 0.75);
+}
+
+.ui-skeleton-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.65) 50%,
+    transparent 100%
+  );
+  animation: uiSkeletonShimmer 1.35s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.dark .ui-skeleton-shimmer::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.08) 50%,
+    transparent 100%
+  );
+}
+
+/* 06. Button to Progress check draw */
+@keyframes uiCheckDraw {
+  0% {
+    stroke-dashoffset: 24;
+    opacity: 0.4;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.ui-check-draw {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 0;
+  animation: uiCheckDraw 340ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* 07. Origin Aware Menu entrance */
+@keyframes uiOriginMenuIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.ui-origin-menu-in {
+  animation: uiOriginMenuIn 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* 10. Liquid Heart surface wave & micro-burst */
+@keyframes uiLiquidWave {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-24px);
+  }
+}
+
+@keyframes uiHeartPop {
+  0% {
+    transform: scale(1);
+  }
+  32% {
+    transform: scale(0.82);
+  }
+  68% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes uiHeartBurst {
+  0% {
+    opacity: 1;
+    transform: rotate(var(--burst-angle)) translateY(0) scale(1);
+  }
+  70% {
+    opacity: 0.9;
+    transform: rotate(var(--burst-angle)) translateY(-13px) scale(0.9);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(var(--burst-angle)) translateY(-17px) scale(0.2);
+  }
+}
+
+.ui-liquid-wave {
+  animation: uiLiquidWave 1.4s linear infinite;
+}
+
+.ui-heart-pop {
+  animation: uiHeartPop 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ui-heart-burst-dot {
+  animation: uiHeartBurst 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Respect prefers-reduced-motion globally */
+@media (prefers-reduced-motion: reduce) {
+  .ui-skeleton-shimmer::after,
+  .ui-liquid-wave,
+  .ui-heart-pop,
+  .ui-heart-burst-dot,
+  .ui-origin-menu-in,
+  .ui-check-draw {
+    animation: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+}

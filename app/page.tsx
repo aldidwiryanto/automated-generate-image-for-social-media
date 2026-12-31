@@ -2,6 +2,19 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
+  GlideTabs,
+  HoldToConfirmButton,
+  LiquidHeartButton,
+  MagneticButton,
+  OriginAwareMenu,
+  ProgressMorphButton,
+  type ProgressMorphStatus,
+  SearchExpand,
+  SkeletonImage,
+  SquashToggle,
+  VelocityTiltHourSlider,
+} from '@/components/UiMotion';
+import {
   prepareTemplateUploadClient,
   removePhotoBackgroundClient,
 } from '@/lib/clientBackgroundRemoval';
@@ -89,6 +102,11 @@ export default function HomePage() {
   const [statusMsg, setStatusMsg] = useState('');
   const [statusKind, setStatusKind] = useState<'ok' | 'info' | 'err'>('info');
   const [loading, setLoading] = useState(false);
+  const [genProgressStatus, setGenProgressStatus] = useState<ProgressMorphStatus>('idle');
+  const genDoneTimerRef = useRef<number | null>(null);
+  const [gallerySearch, setGallerySearch] = useState('');
+  const [galleryFilter, setGalleryFilter] = useState<'all' | 'favorites'>('all');
+  const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
   const [uploadingSpeaker, setUploadingSpeaker] = useState(false);
   const [speakerUploadNote, setSpeakerUploadNote] = useState('');
   const [uploadingSpeaker2, setUploadingSpeaker2] = useState(false);
@@ -123,6 +141,14 @@ export default function HomePage() {
     const dark = savedTheme === 'dark';
     setIsDark(dark);
     document.documentElement.classList.toggle('dark', dark);
+    try {
+      const savedFavs = JSON.parse(localStorage.getItem('studio-favorite-images') || '[]');
+      if (Array.isArray(savedFavs)) {
+        setFavoriteIds(savedFavs.filter((item): item is string => typeof item === 'string'));
+      }
+    } catch {
+      // ignore corrupted localStorage value
+    }
 
     const supabase = getSupabaseClient();
 
@@ -184,8 +210,21 @@ export default function HomePage() {
 
     return () => {
       listener.subscription.unsubscribe();
+      if (genDoneTimerRef.current) window.clearTimeout(genDoneTimerRef.current);
     };
   }, []);
+
+  function toggleFavorite(id: string) {
+    setFavoriteIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id];
+      try {
+        localStorage.setItem('studio-favorite-images', JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  }
 
   function toggleTheme() {
     const next = !isDark;
@@ -844,7 +883,12 @@ export default function HomePage() {
   }
 
   async function handleGenerateImage() {
+    if (genDoneTimerRef.current) {
+      window.clearTimeout(genDoneTimerRef.current);
+      genDoneTimerRef.current = null;
+    }
     setLoading(true);
+    setGenProgressStatus('running');
     notify('Sedang generate poster baru...', 'info');
     try {
       const res = await fetch('/api/generate-image', {
@@ -860,6 +904,7 @@ export default function HomePage() {
       });
       const data = await res.json();
       if (!res.ok) {
+        setGenProgressStatus('idle');
         notify(`Gagal generate gambar: ${data.error}`, 'err');
         return;
       }
@@ -877,7 +922,14 @@ export default function HomePage() {
       } else {
         notify('Poster & caption berhasil dibuat!', 'ok');
       }
+      setGenProgressStatus('done');
+      genDoneTimerRef.current = window.setTimeout(() => {
+        setGenProgressStatus('idle');
+      }, 1700);
       await refreshLogs();
+    } catch {
+      setGenProgressStatus('idle');
+      notify('Gagal generate gambar karena kesalahan jaringan.', 'err');
     } finally {
       setLoading(false);
     }
@@ -989,8 +1041,8 @@ export default function HomePage() {
     }
   }
 
-  async function handleDeleteImage(id: string) {
-    if (!confirm('Hapus gambar ini dari galeri dan storage?')) return;
+  async function handleDeleteImage(id: string, skipConfirm = false) {
+    if (!skipConfirm && !confirm('Hapus gambar ini dari galeri dan storage?')) return;
     setLoading(true);
     setStatusMsg('');
     try {
@@ -1003,6 +1055,16 @@ export default function HomePage() {
         notify(`Gagal menghapus: ${data.error}`, 'err');
         return;
       }
+      setFavoriteIds((prev) => {
+        if (!prev.includes(id)) return prev;
+        const next = prev.filter((item) => item !== id);
+        try {
+          localStorage.setItem('studio-favorite-images', JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
       notify('Gambar berhasil dihapus.', 'ok');
       await refreshLogs();
     } finally {
@@ -1073,43 +1135,20 @@ export default function HomePage() {
 
           {/* Auth Card */}
           <div className="bg-white dark:bg-[#111113] border border-zinc-200 dark:border-zinc-800/90 rounded-2xl p-6 space-y-5 shadow-xs">
-            {/* Segmented Tabs with Smooth Sliding Pill */}
-            <div className="relative grid grid-cols-2 rounded-lg bg-zinc-100 dark:bg-zinc-900 p-1">
-              <span
-                aria-hidden="true"
-                className={`pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-md bg-white dark:bg-[#111113] border border-transparent dark:border-zinc-700/80 shadow-xs transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                  authMode === 'register' ? 'translate-x-full' : 'translate-x-0'
-                }`}
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode('login');
-                  setAuthMsg('');
-                }}
-                className={`relative z-10 rounded-md py-1.5 text-xs font-semibold transition-colors duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                  authMode === 'login'
-                    ? 'text-zinc-900 dark:text-zinc-100'
-                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
-                }`}
-              >
-                Masuk
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAuthMode('register');
-                  setAuthMsg('');
-                }}
-                className={`relative z-10 rounded-md py-1.5 text-xs font-semibold transition-colors duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-                  authMode === 'register'
-                    ? 'text-zinc-900 dark:text-zinc-100'
-                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
-                }`}
-              >
-                Daftar
-              </button>
-            </div>
+            {/* Segmented Tabs with Smooth Tab Pill Glide */}
+            <GlideTabs
+              fullWidth
+              size="sm"
+              value={authMode}
+              onChange={(mode) => {
+                setAuthMode(mode);
+                setAuthMsg('');
+              }}
+              options={[
+                { value: 'login', label: 'Masuk' },
+                { value: 'register', label: 'Daftar' },
+              ]}
+            />
 
             <div className="relative overflow-hidden">
               <div
@@ -1226,17 +1265,19 @@ export default function HomePage() {
                 </div>
               </div>
 
-              <button
+              <MagneticButton
                 type="submit"
                 disabled={authLoading}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white py-2.5 text-sm font-semibold transition-colors disabled:opacity-50"
+                strength={5}
+                innerStrength={8}
+                className="w-full inline-flex items-center justify-center rounded-lg bg-blue-600 hover:bg-blue-700 text-white py-2.5 text-sm font-semibold transition-colors disabled:opacity-50"
               >
                 {authLoading
                   ? 'Memproses...'
                   : authMode === 'login'
                   ? 'Masuk'
                   : 'Daftar'}
-              </button>
+              </MagneticButton>
             </form>
 
             {/* Divider */}
@@ -1246,11 +1287,13 @@ export default function HomePage() {
               <div className="flex-grow border-t border-zinc-200 dark:border-zinc-800" />
             </div>
 
-            <button
+            <MagneticButton
               type="button"
               onClick={handleGoogleLogin}
               disabled={authLoading}
-              className="w-full inline-flex items-center justify-center gap-2.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-zinc-100 hover:border-zinc-300 hover:shadow-sm hover:-translate-y-[1px] dark:hover:bg-zinc-900 dark:hover:border-zinc-500 active:translate-y-0 active:scale-[0.99] py-2.5 text-xs font-semibold text-zinc-800 dark:text-zinc-200 transition-all duration-200 cursor-pointer disabled:opacity-50"
+              strength={4}
+              innerStrength={7}
+              className="w-full inline-flex items-center justify-center rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-zinc-100 hover:border-zinc-300 hover:shadow-sm dark:hover:bg-zinc-900 dark:hover:border-zinc-500 py-2.5 text-xs font-semibold text-zinc-800 dark:text-zinc-200 transition-colors disabled:opacity-50"
             >
               <svg className="h-4 w-4" viewBox="0 0 24 24">
                 <path fill="#4285F4" d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z" />
@@ -1258,8 +1301,8 @@ export default function HomePage() {
                 <path fill="#FBBC05" d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 0 0 0 10.76l3.98-3.09z" />
                 <path fill="#EA4335" d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z" />
               </svg>
-              Masuk dengan Akun Google
-            </button>
+              <span>Masuk dengan Akun Google</span>
+            </MagneticButton>
           </div>
         </div>
       </main>
@@ -1267,6 +1310,23 @@ export default function HomePage() {
   }
 
   const todayCount = todayWIB ? images.filter((img) => img.post_date === todayWIB).length : 0;
+  const favoriteSet = new Set(favoriteIds);
+  const favoriteCount = images.filter((img) => favoriteSet.has(img.id)).length;
+  const normalizedGalleryQuery = gallerySearch.trim().toLowerCase();
+  const filteredImages = images.filter((img) => {
+    if (galleryFilter === 'favorites' && !favoriteSet.has(img.id)) return false;
+    if (!normalizedGalleryQuery) return true;
+    const haystack = [
+      img.caption || '',
+      img.image_prompt || '',
+      img.post_date || '',
+      img.city || '',
+      formatTimeWIB(img.created_at),
+    ]
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(normalizedGalleryQuery);
+  });
 
   return (
     <main className="min-h-screen bg-[#fafafa] dark:bg-[#09090b] text-zinc-900 dark:text-zinc-100 transition-colors">
@@ -1436,19 +1496,21 @@ export default function HomePage() {
             </div>
           </div>
           <div className="flex flex-wrap gap-2.5 pt-1">
-            <button
+            <MagneticButton
               type="button"
               onClick={handleSaveIgConfig}
               disabled={loading}
-              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 text-xs font-semibold transition-colors disabled:opacity-50"
+              strength={5}
+              innerStrength={8}
+              className="inline-flex items-center rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 text-xs font-semibold transition-colors disabled:opacity-50"
             >
               Simpan
-            </button>
+            </MagneticButton>
             <button
               type="button"
               onClick={handleTestIg}
               disabled={loading}
-              className="inline-flex items-center gap-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-zinc-50 dark:hover:bg-zinc-800 px-4 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-200 transition-colors disabled:opacity-50"
+              className="inline-flex items-center gap-2 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-zinc-50 dark:hover:bg-zinc-800 px-4 py-2 text-xs font-semibold text-zinc-700 dark:text-zinc-200 transition-colors cursor-pointer disabled:opacity-50"
             >
               Test Koneksi Meta
             </button>
@@ -1555,30 +1617,14 @@ export default function HomePage() {
                   <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
                     Jumlah Narasumber
                   </span>
-                  <div className="inline-grid grid-cols-2 rounded-lg bg-zinc-100 dark:bg-zinc-950 p-1 border border-zinc-200 dark:border-zinc-800">
-                    <button
-                      type="button"
-                      onClick={() => handleSelectSpeakerCount(1)}
-                      className={`rounded-md px-3 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
-                        (posterMeta.jumlah_narasumber || 1) === 1
-                          ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
-                          : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
-                      }`}
-                    >
-                      1 Orang
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectSpeakerCount(2)}
-                      className={`rounded-md px-3 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
-                        posterMeta.jumlah_narasumber === 2
-                          ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
-                          : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
-                      }`}
-                    >
-                      2 Orang
-                    </button>
-                  </div>
+                  <GlideTabs
+                    value={(posterMeta.jumlah_narasumber || 1) as 1 | 2}
+                    onChange={(count) => handleSelectSpeakerCount(count)}
+                    options={[
+                      { value: 1, label: '1 Orang' },
+                      { value: 2, label: '2 Orang' },
+                    ]}
+                  />
                 </div>
 
                 <div className="sm:col-span-2 flex flex-col sm:flex-row sm:items-center gap-4 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/80 p-4">
@@ -1665,30 +1711,14 @@ export default function HomePage() {
                       <span className="block text-[11px] font-medium text-zinc-700 dark:text-zinc-300">
                         Background Poster
                       </span>
-                      <div className="inline-grid grid-cols-2 rounded-lg bg-zinc-100 dark:bg-zinc-950 p-1 border border-zinc-200 dark:border-zinc-800">
-                        <button
-                          type="button"
-                          onClick={() => handleSelectBackgroundMode('ai')}
-                          className={`rounded-md px-3 py-1 text-[11px] font-semibold transition-colors ${
-                            (posterMeta.background_mode || 'ai') === 'ai'
-                              ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
-                              : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
-                          }`}
-                        >
-                          Background AI
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSelectBackgroundMode('photo')}
-                          className={`rounded-md px-3 py-1 text-[11px] font-semibold transition-colors ${
-                            posterMeta.background_mode === 'photo'
-                              ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
-                              : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
-                          }`}
-                        >
-                          Foto Asli (Bokeh)
-                        </button>
-                      </div>
+                      <GlideTabs
+                        value={(posterMeta.background_mode || 'ai') as 'ai' | 'photo'}
+                        onChange={(mode) => handleSelectBackgroundMode(mode)}
+                        options={[
+                          { value: 'ai', label: 'Background AI' },
+                          { value: 'photo', label: 'Foto Asli (Bokeh)' },
+                        ]}
+                      />
                       {posterMeta.background_mode === 'photo' && !posterMeta.foto_background_asli && (
                         <p className="text-[11px] text-amber-600 dark:text-amber-400">
                           Upload foto biasa yang masih punya latar agar background aslinya bisa dijadikan bokeh.
@@ -1861,14 +1891,12 @@ export default function HomePage() {
                               : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-950/60 hover:border-zinc-300 dark:hover:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-900'
                           }`}
                         >
-                          <div className="w-full aspect-[4/5] rounded-md border border-zinc-200/80 dark:border-zinc-800 bg-[#edf4ff] dark:bg-zinc-900 overflow-hidden">
-                            <img
-                              src={tpl.thumb}
-                              alt={`Pratinjau template ${tpl.name}`}
-                              loading="lazy"
-                              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                            />
-                          </div>
+                          <SkeletonImage
+                            src={tpl.thumb}
+                            alt={`Pratinjau template ${tpl.name}`}
+                            containerClassName="w-full aspect-[4/5] rounded-md border border-zinc-200/80 dark:border-zinc-800 bg-[#edf4ff] dark:bg-zinc-900"
+                            imgClassName="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                          />
                           <div className="w-full space-y-0.5 px-0.5">
                             <div className="flex items-center justify-between gap-1">
                               <span
@@ -1909,13 +1937,13 @@ export default function HomePage() {
                             }`}
                           >
                             <div className="relative w-full aspect-[4/5] rounded-md border border-zinc-200/80 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900 overflow-hidden">
-                              <img
+                              <SkeletonImage
                                 src={ct.preview_url || ct.image_url}
                                 alt={`Template ${ct.name}`}
-                                loading="lazy"
-                                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                                containerClassName="h-full w-full"
+                                imgClassName="object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                               />
-                              <span className="absolute bottom-1.5 left-1.5 rounded bg-zinc-950/70 px-1.5 py-0.5 text-[9px] font-semibold text-white backdrop-blur-xs">
+                              <span className="absolute bottom-1.5 left-1.5 z-10 rounded bg-zinc-950/70 px-1.5 py-0.5 text-[9px] font-semibold text-white backdrop-blur-xs">
                                 {ct.fit_mode === 'contain' ? 'Muat Utuh' : '4:5'}
                               </span>
                             </div>
@@ -2055,59 +2083,40 @@ export default function HomePage() {
               </div>
             </details>
 
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 px-3.5 py-2.5">
-              <label className="flex items-center gap-2.5 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={autoGenerateEnabled}
-                  onChange={(e) => setAutoGenerateEnabled(e.target.checked)}
-                  className="h-4 w-4 rounded border-zinc-300 dark:border-zinc-700 accent-blue-600"
-                />
-                <span>
-                  Aktifkan Auto-Post Instagram Otomatis (1x sehari)
-                </span>
-              </label>
-              <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400 shrink-0">
-                <span>Jam (WIB):</span>
-                <select
-                  value={scheduleHour}
-                  onChange={(e) => setScheduleHour(Number(e.target.value))}
-                  className="rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 px-2 py-1 text-xs font-medium text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-                >
-                  {Array.from({ length: 24 }, (_, h) => (
-                    <option key={h} value={h}>
-                      {String(h).padStart(2, '0')}:00 WIB
-                    </option>
-                  ))}
-                </select>
-              </label>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950/60 px-3.5 py-3">
+              <SquashToggle
+                checked={autoGenerateEnabled}
+                onChange={setAutoGenerateEnabled}
+                label="Aktifkan Auto-Post Instagram Otomatis (1x sehari)"
+              />
+              <VelocityTiltHourSlider
+                value={scheduleHour}
+                onChange={setScheduleHour}
+              />
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 pt-1">
-            <button
+            <MagneticButton
               type="submit"
               disabled={loading}
-              className="inline-flex items-center gap-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 text-xs font-semibold transition-colors disabled:opacity-50"
+              strength={5}
+              innerStrength={8}
+              className="inline-flex items-center h-[34px] rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-4 text-xs font-semibold transition-colors disabled:opacity-50"
             >
               <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
                 <polyline points="17 21 17 13 7 13 7 21" />
                 <polyline points="7 3 7 8 15 8" />
               </svg>
-              Simpan Pengaturan
-            </button>
-            <button
-              type="button"
-              onClick={handleGenerateImage}
+              <span>Simpan Pengaturan</span>
+            </MagneticButton>
+            <ProgressMorphButton
+              status={genProgressStatus}
               disabled={loading}
-              className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-zinc-950 px-4 py-2 text-xs font-semibold transition-colors disabled:opacity-50"
-            >
-              <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z" />
-              </svg>
-              {loading ? 'Memproses...' : 'Generate Gambar Sekarang'}
-            </button>
+              onClick={handleGenerateImage}
+              idleLabel="Generate Gambar Sekarang"
+            />
           </div>
         </form>
 
@@ -2126,10 +2135,12 @@ export default function HomePage() {
               </span>
             </div>
             <div className="flex flex-col sm:flex-row gap-5">
-              <img
+              <SkeletonImage
                 src={latestPreview.imageDataUrl}
                 alt="Hasil generate terbaru"
-                className="w-full sm:w-48 aspect-[4/5] rounded-lg object-cover border border-zinc-200 dark:border-zinc-800 shrink-0"
+                loading="eager"
+                containerClassName="w-full sm:w-48 aspect-[4/5] rounded-lg border border-zinc-200 dark:border-zinc-800 shrink-0"
+                imgClassName="object-cover"
               />
               <div className="flex flex-col justify-between gap-4 flex-1">
                 <div className="space-y-1.5">
@@ -2144,7 +2155,7 @@ export default function HomePage() {
                   <button
                     type="button"
                     onClick={() => handleCopy(latestPreview.caption, 'Caption')}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-zinc-50 dark:hover:bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 transition-colors"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-zinc-50 dark:hover:bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 transition-colors cursor-pointer"
                   >
                     Copy Caption
                   </button>
@@ -2152,7 +2163,7 @@ export default function HomePage() {
                     <button
                       type="button"
                       onClick={() => handleCopy(latestPreview.imageUrl!, 'URL gambar')}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-zinc-50 dark:hover:bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 transition-colors"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-zinc-50 dark:hover:bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 transition-colors cursor-pointer"
                     >
                       <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                         <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
@@ -2162,14 +2173,16 @@ export default function HomePage() {
                     </button>
                   )}
                   {latestPreview.imageUrl && (
-                    <button
+                    <MagneticButton
                       type="button"
                       onClick={() => handlePublishToIg(latestPreview.imageUrl!, undefined, latestPreview.caption)}
                       disabled={loading}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-zinc-950 px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50"
+                      strength={5}
+                      innerStrength={8}
+                      className="inline-flex items-center rounded-lg bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-zinc-950 px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50"
                     >
                       Post ke Instagram
-                    </button>
+                    </MagneticButton>
                   )}
                   <a
                     href={latestPreview.imageUrl || latestPreview.imageDataUrl}
@@ -2191,9 +2204,9 @@ export default function HomePage() {
           </section>
         )}
 
-        {/* 2. Galeri & Riwayat Gambar */}
+        {/* 3. Galeri & Riwayat Gambar */}
         <section className="space-y-4 pt-1">
-          <div className="flex items-end justify-between gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
             <div>
               <h2 className="text-base font-semibold text-zinc-900 dark:text-zinc-50">
                 3. Galeri &amp; Riwayat Gambar
@@ -2202,9 +2215,33 @@ export default function HomePage() {
                 Riwayat poster 4:5 yang siap disalin tautannya atau diposting ke Instagram.
               </p>
             </div>
-            <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 tabular-nums shrink-0">
-              {images.length} gambar
-            </span>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {images.length > 0 && (
+                <>
+                  <GlideTabs
+                    value={galleryFilter}
+                    onChange={setGalleryFilter}
+                    options={[
+                      { value: 'all', label: `Semua (${images.length})` },
+                      {
+                        value: 'favorites',
+                        label: favoriteCount > 0 ? `Favorit (${favoriteCount})` : 'Favorit',
+                      },
+                    ]}
+                  />
+                  <SearchExpand
+                    value={gallerySearch}
+                    onChange={setGallerySearch}
+                    placeholder="Cari caption / tanggal..."
+                  />
+                </>
+              )}
+              {images.length === 0 && (
+                <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400 tabular-nums shrink-0">
+                  0 gambar
+                </span>
+              )}
+            </div>
           </div>
 
           {images.length === 0 ? (
@@ -2213,71 +2250,137 @@ export default function HomePage() {
                 Belum ada gambar yang di-generate. Klik <strong className="text-zinc-700 dark:text-zinc-200">Generate Gambar Sekarang</strong> untuk membuat gambar pertama.
               </p>
             </div>
+          ) : filteredImages.length === 0 ? (
+            <div className="bg-white dark:bg-[#111113] border border-dashed border-zinc-300 dark:border-zinc-700 rounded-xl p-8 text-center space-y-2.5">
+              <p className="text-sm text-zinc-500 dark:text-zinc-400">
+                {galleryFilter === 'favorites' && !normalizedGalleryQuery
+                  ? 'Belum ada poster favorit. Klik ikon hati pada kartu poster untuk menyimpannya di sini.'
+                  : 'Tidak ada poster yang cocok dengan pencarian Anda.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setGallerySearch('');
+                  setGalleryFilter('all');
+                }}
+                className="inline-flex items-center rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-200 transition-colors cursor-pointer"
+              >
+                Tampilkan semua poster
+              </button>
+            </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-              {images.map((img) => (
-                <article
-                  key={img.id}
-                  className="bg-white dark:bg-[#111113] border border-zinc-200 dark:border-zinc-800/90 rounded-xl p-3 flex flex-col gap-3"
-                >
-                  <img
-                    src={img.image_url!}
-                    alt={`Gambar ${img.post_date}`}
-                    className="w-full aspect-[4/5] rounded-lg object-cover border border-zinc-100 dark:border-zinc-800"
-                  />
-                  <div className="space-y-1 flex-1 px-0.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 tabular-nums">
-                        {img.post_date}
-                        {formatTimeWIB(img.created_at) ? ` · ${formatTimeWIB(img.created_at)}` : ''}
-                      </p>
-                      {img.status === 'published' && (
-                        <span className="rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-900/60 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
-                          Terpost
-                        </span>
-                      )}
+              {filteredImages.map((img) => {
+                const isLiked = favoriteSet.has(img.id);
+                const cardCaption =
+                  img.caption && img.caption !== '-' ? img.caption : img.image_prompt;
+                return (
+                  <article
+                    key={img.id}
+                    className="bg-white dark:bg-[#111113] border border-zinc-200 dark:border-zinc-800/90 rounded-xl p-3 flex flex-col gap-3 transition-shadow duration-200 hover:shadow-[0_8px_24px_-14px_rgba(0,0,0,0.22)]"
+                  >
+                    <div className="relative">
+                      <SkeletonImage
+                        src={img.image_url!}
+                        alt={`Gambar ${img.post_date}`}
+                        containerClassName="w-full aspect-[4/5] rounded-lg border border-zinc-100 dark:border-zinc-800"
+                        imgClassName="object-cover"
+                      />
+                      <LiquidHeartButton
+                        liked={isLiked}
+                        onToggle={() => toggleFavorite(img.id)}
+                        className="absolute top-2 right-2 z-10"
+                      />
                     </div>
-                    <p className="text-xs text-zinc-700 dark:text-zinc-300 line-clamp-2 leading-relaxed">
-                      {img.caption && img.caption !== '-' ? img.caption : img.image_prompt}
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => handlePublishToIg(img.image_url!, img.id, img.caption)}
-                      disabled={loading}
-                      className="col-span-2 rounded-md bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 py-1.5 text-[11px] font-semibold text-white dark:text-zinc-950 transition-colors disabled:opacity-50"
-                    >
-                      Post ke Instagram
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(img.image_url!, 'URL gambar')}
-                      className="rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-zinc-50 dark:hover:bg-zinc-800 py-1.5 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 transition-colors"
-                    >
-                      Copy URL
-                    </button>
-                    <a
-                      href={img.image_url!}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-center rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-zinc-50 dark:hover:bg-zinc-800 py-1.5 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 transition-colors"
-                    >
-                      Buka
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteImage(img.id)}
-                      disabled={loading}
-                      className="rounded-md border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-950/90 py-1.5 text-[11px] font-medium text-rose-700 dark:text-rose-300 transition-colors disabled:opacity-50"
-                    >
-                      Hapus
-                    </button>
-                  </div>
-                </article>
-              ))}
+                    <div className="space-y-1 flex-1 px-0.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 tabular-nums">
+                          {img.post_date}
+                          {formatTimeWIB(img.created_at) ? ` · ${formatTimeWIB(img.created_at)}` : ''}
+                        </p>
+                        {img.status === 'published' && (
+                          <span className="rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-900/60 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
+                            Terpost
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-zinc-700 dark:text-zinc-300 line-clamp-2 leading-relaxed">
+                        {cardCaption}
+                      </p>
+                    </div>
+                    <div className="pt-1">
+                      <MagneticButton
+                        type="button"
+                        onClick={() => handlePublishToIg(img.image_url!, img.id, img.caption)}
+                        disabled={loading}
+                        strength={4}
+                        innerStrength={7}
+                        className="w-full inline-flex items-center justify-center rounded-md bg-emerald-600 hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-400 py-1.5 text-[11px] font-semibold text-white dark:text-zinc-950 transition-colors disabled:opacity-50"
+                      >
+                        Post ke Instagram
+                      </MagneticButton>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(img.image_url!, 'URL gambar')}
+                        className="flex-1 rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-950 hover:bg-zinc-50 dark:hover:bg-zinc-800 active:scale-[0.98] py-1.5 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 transition-all cursor-pointer"
+                      >
+                        Copy URL
+                      </button>
+                      <HoldToConfirmButton
+                        onConfirm={() => handleDeleteImage(img.id, true)}
+                        disabled={loading}
+                        idleLabel="Hapus"
+                        holdingLabel="Tahan..."
+                        cancelledLabel="Dibatalkan"
+                        durationMs={1200}
+                        className="flex-1 rounded-md border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-950/90 py-1.5 text-[11px] font-medium text-rose-700 dark:text-rose-300"
+                      />
+                      <OriginAwareMenu
+                        placement="bottom-right"
+                        ariaLabel="Opsi poster lainnya"
+                        triggerClassName="h-[29px] w-8 shrink-0"
+                        items={[
+                          {
+                            label: 'Copy Caption',
+                            onClick: () => handleCopy(cardCaption, 'Caption'),
+                            icon: (
+                              <svg className="h-3.5 w-3.5 text-zinc-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+                                <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+                              </svg>
+                            ),
+                          },
+                          {
+                            label: 'Buka Tab Baru',
+                            href: img.image_url!,
+                            icon: (
+                              <svg className="h-3.5 w-3.5 text-zinc-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                                <polyline points="15 3 21 3 21 9" />
+                                <line x1="10" x2="21" y1="14" y2="3" />
+                              </svg>
+                            ),
+                          },
+                          {
+                            label: 'Download Poster',
+                            href: img.image_url!,
+                            download: `poster-${img.post_date}.jpg`,
+                            icon: (
+                              <svg className="h-3.5 w-3.5 text-zinc-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                                <polyline points="7 10 12 15 17 10" />
+                                <line x1="12" x2="12" y1="15" y2="3" />
+                              </svg>
+                            ),
+                          },
+                        ]}
+                      />
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           )}
         </section>
