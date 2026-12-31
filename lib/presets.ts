@@ -19,6 +19,10 @@ export interface CustomPosterTemplate {
   bottom_bg_hex?: string;
   top_has_content?: boolean;
   bottom_has_content?: boolean;
+  brand_hex?: string;
+  brand_dark_hex?: string;
+  accent_hex?: string;
+  bottom_style?: 'cards' | 'clean';
   created_at: string;
 }
 

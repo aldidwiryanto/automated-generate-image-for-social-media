@@ -4,6 +4,7 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     '/api/generate-image': ['./public/fonts/*.ttf'],
     '/api/cron/daily-post': ['./public/fonts/*.ttf'],
+    '/api/upload-template': ['./public/fonts/*.ttf'],
   },
   experimental: {
     agentFeedback: true,

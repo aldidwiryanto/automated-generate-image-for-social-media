@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ImageResponse } from 'next/og';
 import sharp, { type OverlayOptions } from 'sharp';
-import { analyzeTemplateZone } from './cutoutRefine';
+import { analyzeTemplateZone, extractTemplateBrandPalette } from './cutoutRefine';
 import {
   DEFAULT_POSTER_META,
   LEGACY_DEFAULT_SPEAKER_1,
@@ -1955,6 +1955,10 @@ interface CustomZoneStyle {
   bottomBgHex: string;
   topHasContent: boolean;
   bottomHasContent: boolean;
+  brandHex: string;
+  brandDarkHex: string;
+  accentHex: string;
+  bottomStyle: 'cards' | 'clean';
 }
 
 function buildCustomTopCoverSvg(_topBgHex: string, midBgHex: string): string {
@@ -1992,10 +1996,14 @@ function renderCustomTemplate(
     bottomIsDark,
     bottomBgHex,
     bottomHasContent,
+    brandHex,
+    brandDarkHex,
+    accentHex,
+    bottomStyle,
   } = zone;
   const titleFontSize =
-    titleText.length > 30 ? '46px' : titleText.length > 20 ? '56px' : '70px';
-  const subtitleFontSize = subtitleText.length > 48 ? '21px' : '25px';
+    titleText.length > 30 ? '44px' : titleText.length > 20 ? '54px' : '64px';
+  const subtitleFontSize = subtitleText.length > 48 ? '20px' : '24px';
   const scheduleCombinedLen =
     (meta.tanggal || '').length + (meta.jam || '').length + (meta.lokasi || '').length;
   const scheduleFontSize = scheduleCombinedLen > 54 ? '18px' : '21px';
@@ -2004,21 +2012,425 @@ function renderCustomTemplate(
   const contactFontSize = (meta.kontak || '').length > 26 ? '16px' : '18px';
   const organizerText = (meta.penyelenggara || '').trim();
 
-  const topTextColor = topIsDark ? '#ffffff' : '#0b2550';
-  const topPillBg = topIsDark ? 'rgba(9, 20, 44, 0.56)' : 'rgba(255, 255, 255, 0.82)';
+  const topTextColor = topIsDark ? '#ffffff' : brandDarkHex;
+  const topPillBg = topIsDark ? 'rgba(9, 20, 44, 0.56)' : 'rgba(255, 255, 255, 0.86)';
   const topPillBorder = topIsDark
     ? '1.5px solid rgba(255, 255, 255, 0.28)'
-    : '1.5px solid rgba(11, 41, 89, 0.22)';
+    : `1.5px solid ${hexToRgba(brandHex, 0.26)}`;
   const topTitleShadow = topIsDark
     ? '0 3px 18px rgba(0, 0, 0, 0.55)'
     : '0 2px 14px rgba(255, 255, 255, 0.9)';
 
-  const bottomTextColor = bottomIsDark ? '#f8fbff' : '#0b2550';
+  if (bottomStyle === 'cards') {
+    const cardGrad = `linear-gradient(135deg, ${brandHex} 0%, ${brandDarkHex} 100%)`;
+    const cardMist = `linear-gradient(180deg, ${hexToRgba(bottomBgHex, 0)} 0%, ${hexToRgba(bottomBgHex, 0.88)} 22%, ${hexToRgba(bottomBgHex, 0.98)} 42%, ${hexToRgba(bottomBgHex, 1)} 100%)`;
+    return (
+      <div
+        style={{
+          width: '1080px',
+          height: '1350px',
+          display: 'flex',
+          flexDirection: 'column',
+          position: 'relative',
+          backgroundColor: bottomBgHex,
+          fontFamily: '"Plus Jakarta Sans"',
+          overflow: 'hidden',
+        }}
+      >
+        <img
+          src={bgDataUrl}
+          alt=""
+          width={1080}
+          height={1350}
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            width: '1080px',
+            height: '1350px',
+            objectFit: 'cover',
+          }}
+        />
+
+        {/* Lower mist seamlessly transitioning speaker waist into brand-matched info cards */}
+        <div
+          style={{
+            position: 'absolute',
+            left: 0,
+            bottom: 0,
+            width: '1080px',
+            height: bottomHasContent ? '568px' : '462px',
+            display: 'flex',
+            background: cardMist,
+          }}
+        />
+
+        {/* Top Header */}
+        <div
+          style={{
+            position: 'relative',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            paddingTop: '34px',
+            paddingLeft: '56px',
+            paddingRight: '56px',
+            width: '100%',
+          }}
+        >
+          {badgeText && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+                backgroundColor: topPillBg,
+                border: topPillBorder,
+                borderRadius: '999px',
+                padding: '6px 20px',
+                marginBottom: '12px',
+              }}
+            >
+              <div
+                style={{
+                  width: '9px',
+                  height: '9px',
+                  borderRadius: '999px',
+                  backgroundColor: accentHex,
+                  display: 'flex',
+                }}
+              />
+              <span
+                style={{
+                  fontSize: '14px',
+                  fontWeight: 800,
+                  letterSpacing: '0.09em',
+                  color: topTextColor,
+                }}
+              >
+                {badgeText}
+              </span>
+            </div>
+          )}
+
+          <div
+            style={{
+              display: 'flex',
+              textAlign: 'center',
+              justifyContent: 'center',
+              fontSize: titleFontSize,
+              fontWeight: 800,
+              letterSpacing: '-0.025em',
+              lineHeight: 1.06,
+              color: topTextColor,
+              textShadow: topTitleShadow,
+            }}
+          >
+            {titleText}
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              textAlign: 'center',
+              justifyContent: 'center',
+              marginTop: '10px',
+              fontSize: subtitleFontSize,
+              fontWeight: 600,
+              lineHeight: 1.26,
+              color: topTextColor,
+              backgroundColor: topPillBg,
+              border: topPillBorder,
+              borderRadius: '999px',
+              padding: '7px 26px',
+            }}
+          >
+            {subtitleText}
+          </div>
+        </div>
+
+        <div style={{ flex: 1, display: 'flex' }} />
+
+        {/* Speaker Nameplate(s) */}
+        {(speaker.name || speaker2) && (
+          <div
+            style={{
+              position: 'relative',
+              display: 'flex',
+              justifyContent: 'center',
+              gap: '18px',
+              paddingLeft: '48px',
+              paddingRight: '48px',
+              marginBottom: '14px',
+              width: '100%',
+            }}
+          >
+            {(speaker2 ? (speaker.name ? [speaker, speaker2] : [speaker2]) : [speaker]).map((spk, idx) => (
+              <div
+                key={idx}
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  backgroundColor: 'rgba(255, 255, 255, 0.96)',
+                  border: `2px solid ${hexToRgba(brandHex, 0.28)}`,
+                  borderRadius: '16px',
+                  padding: speaker2 ? '10px 26px' : '10px 34px',
+                  minWidth: speaker2 ? '290px' : '320px',
+                  boxShadow: '0 10px 26px rgba(10, 28, 66, 0.18)',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    fontSize: speaker2 ? '21px' : '24px',
+                    fontWeight: 800,
+                    letterSpacing: '-0.015em',
+                    color: brandDarkHex,
+                  }}
+                >
+                  {spk.name}
+                </div>
+                {spk.role && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      marginTop: '3px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: '7px',
+                        height: '7px',
+                        borderRadius: '999px',
+                        backgroundColor: brandHex,
+                        display: 'flex',
+                      }}
+                    />
+                    <span
+                      style={{
+                        fontSize: speaker2 ? '14px' : '15px',
+                        fontWeight: 600,
+                        color: brandHex,
+                      }}
+                    >
+                      {spk.role}
+                    </span>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Brand-Matched Cards */}
+        <div
+          style={{
+            position: 'relative',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '14px',
+            paddingLeft: '48px',
+            paddingRight: '48px',
+            paddingBottom: '20px',
+            width: '100%',
+          }}
+        >
+          {/* Row 1: Schedule Card */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              background: cardGrad,
+              border: '2px solid rgba(255,255,255,0.9)',
+              borderRadius: '18px',
+              padding: '17px 24px',
+              color: '#ffffff',
+              boxShadow: '0 10px 24px rgba(10,28,66,0.22)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1 }}>
+              <div style={{ width: '40px', height: '40px', borderRadius: '10px', backgroundColor: 'rgba(255,255,255,0.16)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke={accentHex} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                  <line x1="16" y1="2" x2="16" y2="6" />
+                  <line x1="8" y1="2" x2="8" y2="6" />
+                  <line x1="3" y1="10" x2="21" y2="10" />
+                </svg>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column' }}>
+                <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.78)', fontWeight: 800, letterSpacing: '0.07em' }}>TANGGAL</span>
+                <span style={{ fontSize: '18px', fontWeight: 800, lineHeight: 1.25 }}>{meta.tanggal}</span>
+              </div>
+            </div>
+
+            <div style={{ width: '1.5px', height: '38px', backgroundColor: 'rgba(255,255,255,0.26)', margin: '0 14px', display: 'flex' }} />
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1 }}>
+              <div style={{ width: '40px', height: '40px', borderRadius: '10px', backgroundColor: 'rgba(255,255,255,0.16)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke={accentHex} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="9" />
+                  <polyline points="12 7 12 12 15.5 14" />
+                </svg>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column' }}>
+                <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.78)', fontWeight: 800, letterSpacing: '0.07em' }}>WAKTU</span>
+                <span style={{ fontSize: '18px', fontWeight: 800, lineHeight: 1.25 }}>{meta.jam}</span>
+              </div>
+            </div>
+
+            <div style={{ width: '1.5px', height: '38px', backgroundColor: 'rgba(255,255,255,0.26)', margin: '0 14px', display: 'flex' }} />
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1 }}>
+              <div style={{ width: '40px', height: '40px', borderRadius: '10px', backgroundColor: 'rgba(255,255,255,0.16)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke={accentHex} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z" />
+                  <circle cx="12" cy="10" r="3" />
+                </svg>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column' }}>
+                <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.78)', fontWeight: 800, letterSpacing: '0.07em' }}>LOKASI</span>
+                <span style={{ fontSize: '17px', fontWeight: 800, lineHeight: 1.25 }}>{meta.lokasi}</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Row 2: Benefit | Info & Contact */}
+          <div style={{ display: 'flex', gap: '14px', width: '100%' }}>
+            <div
+              style={{
+                flex: 1,
+                display: 'flex',
+                flexDirection: 'column',
+                background: cardGrad,
+                border: '2px solid rgba(255,255,255,0.9)',
+                borderRadius: '18px',
+                padding: '18px 22px',
+                color: '#ffffff',
+                boxShadow: '0 8px 20px rgba(10,28,66,0.2)',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignSelf: 'flex-start',
+                  backgroundColor: accentHex,
+                  color: '#0f172a',
+                  fontSize: '13px',
+                  fontWeight: 800,
+                  letterSpacing: '0.05em',
+                  padding: '5px 12px',
+                  borderRadius: '8px',
+                  marginBottom: '12px',
+                }}
+              >
+                BENEFIT PESERTA
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {benefits.map((item, idx) => (
+                  <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '16px', fontWeight: 600, lineHeight: 1.3 }}>
+                    <div style={{ width: '7px', height: '7px', borderRadius: '999px', backgroundColor: accentHex, display: 'flex', flexShrink: 0 }} />
+                    <span>{item}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div
+              style={{
+                flex: 1.28,
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                background: cardGrad,
+                border: '2px solid rgba(255,255,255,0.9)',
+                borderRadius: '18px',
+                padding: '18px 22px',
+                color: '#ffffff',
+                boxShadow: '0 8px 20px rgba(10,28,66,0.2)',
+              }}
+            >
+              <div style={{ display: 'flex', flexDirection: 'column' }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignSelf: 'flex-start',
+                    backgroundColor: '#ffffff',
+                    color: brandDarkHex,
+                    fontSize: '13px',
+                    fontWeight: 800,
+                    letterSpacing: '0.05em',
+                    padding: '5px 12px',
+                    borderRadius: '8px',
+                    marginBottom: '12px',
+                  }}
+                >
+                  INFO &amp; PENDAFTARAN
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                  {requirements.map((item, idx) => (
+                    <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '15px', fontWeight: 600, lineHeight: 1.3 }}>
+                      <div style={{ width: '6px', height: '6px', borderRadius: '999px', backgroundColor: 'rgba(255,255,255,0.82)', display: 'flex', flexShrink: 0 }} />
+                      <span>{item}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  marginTop: '14px',
+                  backgroundColor: 'rgba(0, 0, 0, 0.28)',
+                  border: `1.5px solid ${hexToRgba(accentHex, 0.65)}`,
+                  borderRadius: '10px',
+                  padding: '9px 14px',
+                }}
+              >
+                <span style={{ fontSize: '12px', fontWeight: 800, color: accentHex, letterSpacing: '0.06em' }}>
+                  NARAHUBUNG
+                </span>
+                <span style={{ fontSize: '16px', fontWeight: 800, color: '#ffffff' }}>
+                  {meta.kontak}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Brand Footer Bar */}
+        <div
+          style={{
+            position: 'relative',
+            width: '1080px',
+            height: '50px',
+            backgroundColor: brandDarkHex,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: '#ffffff',
+            fontSize: '16px',
+            fontWeight: 800,
+            letterSpacing: '0.02em',
+          }}
+        >
+          {organizerText || 'Informasi Pelatihan & Workshop'}
+        </div>
+      </div>
+    );
+  }
+
+  const bottomTextColor = bottomIsDark ? '#f8fbff' : brandDarkHex;
   const bottomSubTextColor = bottomIsDark ? '#e2eeff' : '#0f2544';
-  const bottomIconColor = bottomIsDark ? '#fde047' : '#0f2d5e';
+  const bottomIconColor = bottomIsDark ? accentHex : brandHex;
   const bottomDividerColor = bottomIsDark
     ? 'rgba(255, 255, 255, 0.24)'
-    : 'rgba(11, 41, 89, 0.2)';
+    : hexToRgba(brandDarkHex, 0.2);
 
   const bottomScrim = bottomHasContent
     ? `linear-gradient(180deg, ${hexToRgba(bottomBgHex, 0)} 0%, ${hexToRgba(bottomBgHex, 0.96)} 14%, ${hexToRgba(bottomBgHex, 1)} 22%, ${hexToRgba(bottomBgHex, 1)} 100%)`
@@ -2098,7 +2510,7 @@ function renderCustomTemplate(
                 width: '10px',
                 height: '10px',
                 borderRadius: '999px',
-                backgroundColor: '#eab308',
+                backgroundColor: accentHex,
                 display: 'flex',
               }}
             />
@@ -2177,7 +2589,7 @@ function renderCustomTemplate(
               alignItems: 'center',
               background: bottomIsDark
                 ? 'linear-gradient(180deg, rgba(255,255,255,0.96) 0%, rgba(238,245,255,0.96) 100%)'
-                : 'linear-gradient(180deg, #265ec0 0%, #1b4a9c 100%)',
+                : `linear-gradient(180deg, ${brandHex} 0%, ${brandDarkHex} 100%)`,
               borderRadius: '999px',
               padding: speaker2 ? '10px 34px' : '11px 50px',
               minWidth: speaker2 ? '240px' : '220px',
@@ -2188,7 +2600,7 @@ function renderCustomTemplate(
               style={{
                 fontSize: speaker2 ? '22px' : '26px',
                 fontWeight: 800,
-                color: bottomIsDark ? '#0b2550' : '#ffffff',
+                color: bottomIsDark ? brandDarkHex : '#ffffff',
                 letterSpacing: '-0.015em',
                 lineHeight: 1.15,
               }}
@@ -2209,7 +2621,7 @@ function renderCustomTemplate(
                     width: '6px',
                     height: '6px',
                     borderRadius: '999px',
-                    backgroundColor: bottomIsDark ? '#eab308' : '#dbeafe',
+                    backgroundColor: bottomIsDark ? brandHex : accentHex,
                     display: 'flex',
                   }}
                 />
@@ -2217,7 +2629,7 @@ function renderCustomTemplate(
                   style={{
                     fontSize: speaker2 ? '14px' : '16px',
                     fontWeight: 600,
-                    color: bottomIsDark ? '#1d4ed8' : '#dbeafe',
+                    color: bottomIsDark ? brandHex : 'rgba(255,255,255,0.88)',
                   }}
                 >
                   {spk.role}
@@ -2318,8 +2730,8 @@ function renderCustomTemplate(
             style={{
               display: 'flex',
               alignSelf: 'flex-start',
-              backgroundColor: '#fef08a',
-              color: '#0b2550',
+              backgroundColor: accentHex,
+              color: '#0f172a',
               fontSize: '15px',
               fontWeight: 800,
               letterSpacing: '0.03em',
@@ -2349,7 +2761,7 @@ function renderCustomTemplate(
                     width: '6px',
                     height: '6px',
                     borderRadius: '999px',
-                    backgroundColor: bottomIsDark ? '#fde047' : '#0b2550',
+                    backgroundColor: bottomIsDark ? accentHex : brandHex,
                     display: 'flex',
                     flexShrink: 0,
                   }}
@@ -2384,8 +2796,8 @@ function renderCustomTemplate(
               style={{
                 display: 'flex',
                 alignSelf: 'flex-start',
-                backgroundColor: bottomIsDark ? '#ffffff' : '#bfdbfe',
-                color: '#0b2550',
+                backgroundColor: bottomIsDark ? '#ffffff' : hexToRgba(brandHex, 0.16),
+                color: brandDarkHex,
                 fontSize: '15px',
                 fontWeight: 800,
                 letterSpacing: '0.03em',
@@ -2415,7 +2827,7 @@ function renderCustomTemplate(
                       width: '6px',
                       height: '6px',
                       borderRadius: '999px',
-                      backgroundColor: bottomIsDark ? '#93c5fd' : '#0b2550',
+                      backgroundColor: bottomIsDark ? '#ffffff' : brandHex,
                       display: 'flex',
                       flexShrink: 0,
                     }}
@@ -2437,8 +2849,8 @@ function renderCustomTemplate(
                 ? 'rgba(8, 25, 62, 0.48)'
                 : 'rgba(255, 255, 255, 0.56)',
               border: bottomIsDark
-                ? '1.8px solid rgba(253, 224, 71, 0.72)'
-                : '1.8px solid rgba(11, 41, 89, 0.44)',
+                ? `1.8px solid ${hexToRgba(accentHex, 0.72)}`
+                : `1.8px solid ${hexToRgba(brandDarkHex, 0.44)}`,
               borderRadius: '14px',
               padding: '9px 18px',
             }}
@@ -2447,7 +2859,7 @@ function renderCustomTemplate(
               style={{
                 fontSize: contactFontSize,
                 fontWeight: bottomIsDark ? 800 : 600,
-                color: bottomIsDark ? '#fde047' : '#0f2544',
+                color: bottomIsDark ? accentHex : '#0f2544',
               }}
             >
               Narahubung:
@@ -2470,7 +2882,7 @@ function renderCustomTemplate(
             width: '100%',
             fontSize: '12px',
             fontWeight: 600,
-            color: bottomIsDark ? 'rgba(219, 234, 254, 0.65)' : 'rgba(11, 41, 89, 0.52)',
+            color: bottomIsDark ? 'rgba(219, 234, 254, 0.65)' : hexToRgba(brandDarkHex, 0.55),
             letterSpacing: '0.02em',
           }}
         >
@@ -2525,7 +2937,9 @@ export async function renderPosterOverlay({
       customTemplate.top_bg_hex &&
       customTemplate.bottom_bg_hex &&
       customTemplate.top_has_content !== undefined &&
-      customTemplate.bottom_has_content !== undefined
+      customTemplate.bottom_has_content !== undefined &&
+      customTemplate.brand_hex &&
+      customTemplate.brand_dark_hex
     ) {
       customZone = {
         topIsDark: Boolean(customTemplate.top_is_dark),
@@ -2534,6 +2948,10 @@ export async function renderPosterOverlay({
         bottomBgHex: customTemplate.bottom_bg_hex,
         topHasContent: Boolean(customTemplate.top_has_content),
         bottomHasContent: Boolean(customTemplate.bottom_has_content),
+        brandHex: customTemplate.brand_hex,
+        brandDarkHex: customTemplate.brand_dark_hex,
+        accentHex: customTemplate.accent_hex || '#fef08a',
+        bottomStyle: customTemplate.bottom_style || 'clean',
       };
     } else {
       const normalizedBg = await sharp(backgroundBuffer)
@@ -2541,17 +2959,23 @@ export async function renderPosterOverlay({
         .resize(1080, 1350, { fit: 'cover', position: 'center' })
         .png()
         .toBuffer();
-      const [topZone, bottomZone] = await Promise.all([
-        analyzeTemplateZone(normalizedBg, 0, 300),
-        analyzeTemplateZone(normalizedBg, 880, 470),
+      const [topZone, midZone, bottomZone] = await Promise.all([
+        analyzeTemplateZone(normalizedBg, 0, 310),
+        analyzeTemplateZone(normalizedBg, 390, 380),
+        analyzeTemplateZone(normalizedBg, 840, 510),
       ]);
+      const palette = await extractTemplateBrandPalette(normalizedBg, midZone.bgHex);
       customZone = {
-        topIsDark: topZone.isDark,
-        bottomIsDark: bottomZone.isDark,
-        topBgHex: topZone.bgHex,
-        bottomBgHex: bottomZone.bgHex,
+        topIsDark: topZone.hasContent ? midZone.isDark : topZone.isDark,
+        bottomIsDark: bottomZone.hasContent ? midZone.isDark : bottomZone.isDark,
+        topBgHex: topZone.hasContent ? midZone.bgHex : topZone.bgHex,
+        bottomBgHex: bottomZone.hasContent ? midZone.bgHex : bottomZone.bgHex,
         topHasContent: topZone.hasContent,
         bottomHasContent: bottomZone.hasContent,
+        brandHex: palette.brandHex,
+        brandDarkHex: palette.brandDarkHex,
+        accentHex: palette.accentHex,
+        bottomStyle: palette.bottomStyle,
       };
     }
     // Composite clean top cover BEFORE speaker so speaker's head/hair always stays sharp in front

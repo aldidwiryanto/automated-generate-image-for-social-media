@@ -490,12 +490,23 @@ export interface ProcessedTemplateResult {
   bottomBgHex: string;
   topHasContent: boolean;
   bottomHasContent: boolean;
+  brandHex: string;
+  brandDarkHex: string;
+  accentHex: string;
+  bottomStyle: 'cards' | 'clean';
 }
 
 export interface TemplateZoneAnalysis {
   bgHex: string;
   isDark: boolean;
   hasContent: boolean;
+}
+
+export interface TemplateBrandPalette {
+  brandHex: string;
+  brandDarkHex: string;
+  accentHex: string;
+  bottomStyle: 'cards' | 'clean';
 }
 
 function rgbToHex(r: number, g: number, b: number): string {
@@ -506,6 +517,171 @@ function rgbToHex(r: number, g: number, b: number): string {
       .map((n) => n.toString(16).padStart(2, '0'))
       .join('')
   );
+}
+
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === rn) h = ((gn - bn) / d + (gn < bn ? 6 : 0)) / 6;
+  else if (max === gn) h = ((bn - rn) / d + 2) / 6;
+  else h = ((rn - gn) / d + 4) / 6;
+  return [h * 360, s, l];
+}
+
+function hslToRgb(h: number, s: number, l: number): [number, number, number] {
+  const hn = (((h % 360) + 360) % 360) / 360;
+  if (s === 0) {
+    const v = Math.round(l * 255);
+    return [v, v, v];
+  }
+  const hue2rgb = (p: number, q: number, t: number) => {
+    let tt = t;
+    if (tt < 0) tt += 1;
+    if (tt > 1) tt -= 1;
+    if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+    if (tt < 1 / 2) return q;
+    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+    return p;
+  };
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  return [
+    Math.round(hue2rgb(p, q, hn + 1 / 3) * 255),
+    Math.round(hue2rgb(p, q, hn) * 255),
+    Math.round(hue2rgb(p, q, hn - 1 / 3) * 255),
+  ];
+}
+
+/**
+ * Extracts the template's real brand color palette (primary, dark shade, accent)
+ * and detects whether the bottom info area uses colored card blocks ('cards')
+ * or an open minimalist layout ('clean').
+ */
+export async function extractTemplateBrandPalette(
+  imageBuffer: Buffer,
+  bottomBgHex: string
+): Promise<TemplateBrandPalette> {
+  const { data, info } = await sharp(imageBuffer)
+    .resize(180, 225, { fit: 'fill' })
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  const w = info.width;
+  const h = info.height;
+
+  const bins = Array.from({ length: 24 }, () => ({
+    weight: 0,
+    rSum: 0,
+    gSum: 0,
+    bSum: 0,
+  }));
+
+  const bgClean = bottomBgHex.replace('#', '');
+  const bgR = parseInt(bgClean.slice(0, 2), 16) || 238;
+  const bgG = parseInt(bgClean.slice(2, 4), 16) || 245;
+  const bgB = parseInt(bgClean.slice(4, 6), 16) || 255;
+
+  let bottomColoredCount = 0;
+  let bottomSampleCount = 0;
+
+  for (let y = 0; y < h; y++) {
+    const yNorm = y / h;
+    // Header and bottom card zones carry the template's true brand colors
+    const zoneWeight = yNorm <= 0.24 || yNorm >= 0.62 ? 1.8 : 0.7;
+    const inBottom = yNorm >= 0.65 && yNorm <= 0.94;
+
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 3;
+      const r = data[idx];
+      const g = data[idx + 1];
+      const b = data[idx + 2];
+      const [hue, sat, lig] = rgbToHsl(r, g, b);
+
+      if (inBottom && x >= w * 0.08 && x <= w * 0.92) {
+        bottomSampleCount++;
+        const dist = Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB);
+        if (dist > 65 && ((sat >= 0.24 && lig >= 0.12 && lig <= 0.72) || dist > 115)) {
+          bottomColoredCount++;
+        }
+      }
+
+      // Skip near-white, near-black, and dull grays when extracting chromatic brand hue
+      if (sat < 0.22 || lig < 0.12 || lig > 0.82) continue;
+      // Downweight mid-canvas skin-tone hues (10..42 deg) so any residual face doesn't hijack brand color
+      const skinPenalty =
+        yNorm > 0.24 && yNorm < 0.65 && hue >= 10 && hue <= 42 && sat < 0.65 ? 0.15 : 1;
+
+      const binIdx = Math.min(23, Math.floor(hue / 15));
+      const wt = zoneWeight * sat * skinPenalty;
+      bins[binIdx].weight += wt;
+      bins[binIdx].rSum += r * wt;
+      bins[binIdx].gSum += g * wt;
+      bins[binIdx].bSum += b * wt;
+    }
+  }
+
+  let bestIdx = -1;
+  let bestWeight = 0;
+  for (let i = 0; i < 24; i++) {
+    if (bins[i].weight > bestWeight) {
+      bestWeight = bins[i].weight;
+      bestIdx = i;
+    }
+  }
+
+  let brandHex = '#1d5bbf';
+  let brandDarkHex = '#0e336e';
+  let accentHex = '#fef08a';
+
+  if (bestIdx >= 0 && bestWeight > 12) {
+    const b = bins[bestIdx];
+    const avgR = b.rSum / b.weight;
+    const avgG = b.gSum / b.weight;
+    const avgB = b.bSum / b.weight;
+    const [bh, bs, bl] = rgbToHsl(avgR, avgG, avgB);
+
+    // Normalize brand color so white text on top ALWAYS has strong WCAG contrast (>4.5:1)
+    const normSat = Math.max(0.45, Math.min(0.82, bs));
+    const normLig = Math.max(0.28, Math.min(0.43, bl));
+    const darkLig = Math.max(0.16, normLig * 0.58);
+
+    const [br, bg, bb] = hslToRgb(bh, normSat, normLig);
+    const [dr, dg, db] = hslToRgb(bh, Math.min(0.88, normSat * 1.05), darkLig);
+    brandHex = rgbToHex(br, bg, bb);
+    brandDarkHex = rgbToHex(dr, dg, db);
+
+    // Look for a bright contrasting accent hue >= 45 deg away from primary brand hue
+    let bestAccIdx = -1;
+    let bestAccWeight = 0;
+    for (let i = 0; i < 24; i++) {
+      const hueDiff = Math.min(Math.abs(i - bestIdx), 24 - Math.abs(i - bestIdx)) * 15;
+      if (hueDiff < 45) continue;
+      if (bins[i].weight > bestAccWeight) {
+        bestAccWeight = bins[i].weight;
+        bestAccIdx = i;
+      }
+    }
+    if (bestAccIdx >= 0 && bestAccWeight > bestWeight * 0.14) {
+      const ab = bins[bestAccIdx];
+      const [ah, as] = rgbToHsl(ab.rSum / ab.weight, ab.gSum / ab.weight, ab.bSum / ab.weight);
+      const [ar, ag, abl] = hslToRgb(ah, Math.max(0.7, Math.min(0.95, as)), 0.78);
+      accentHex = rgbToHex(ar, ag, abl);
+    }
+  }
+
+  const coloredRatio = bottomSampleCount > 0 ? bottomColoredCount / bottomSampleCount : 0;
+  const bottomStyle: 'cards' | 'clean' = coloredRatio >= 0.24 ? 'cards' : 'clean';
+
+  return { brandHex, brandDarkHex, accentHex, bottomStyle };
 }
 
 /**
@@ -595,10 +771,9 @@ export async function analyzeTemplateZone(
 }
 
 /**
- * Cleanly removes a detected person silhouette from a poster template using
- * horizontal mirrored texture synthesis from the clean left & right margins of each row.
- * Unlike multi-scale blur pyramids, this NEVER bleeds colors from top titles or bottom
- * schedule cards into the center portrait area and preserves crisp background texture.
+ * Cleanly removes detected person silhouette(s) AND their drop shadows from a poster template
+ * using horizontal mirrored texture synthesis from the clean outer left & right margins of each row.
+ * Never pulls colors from top titles or bottom cards and keeps wavy/textured backgrounds razor-sharp.
  */
 async function removePersonFromTemplateClean(
   originalBuffer: Buffer,
@@ -624,12 +799,12 @@ async function removePersonFromTemplateClean(
   const total = width * height;
   const rawMask = new Uint8Array(total);
   for (let i = 0; i < total; i++) {
-    if (maskRaw[i * 4 + 3] >= 24) rawMask[i] = 1;
+    if (maskRaw[i * 4 + 3] >= 20) rawMask[i] = 1;
   }
 
-  // Tight separable dilation (~1.2% width, ~1.0% height) so hair fringes are gone without eating cards
-  const padX = Math.max(8, Math.round(width * 0.012));
-  const padY = Math.max(6, Math.round(height * 0.01));
+  // Generous horizontal/vertical dilation (~2.6% width, ~2.2% height) so speaker drop-shadows are fully cleared
+  const padX = Math.max(18, Math.round(width * 0.026));
+  const padY = Math.max(16, Math.round(height * 0.022));
   const dilH = new Uint8Array(total);
   for (let y = 0; y < height; y++) {
     const row = y * width;
@@ -660,111 +835,192 @@ async function removePersonFromTemplateClean(
   }
 
   const out = Buffer.from(orig);
+  const edgeSkip = Math.max(10, Math.round(width * 0.014));
+  const outerStrip = Math.max(24, Math.round(width * 0.08));
 
-  // Fill each horizontal span inside the hole by smoothly cross-fading mirrored clean texture
-  // from the immediate left and right unmasked background of the SAME row
   for (let y = 0; y < height; y++) {
     const row = y * width;
-    let x = 0;
-    while (x < width) {
-      if (!hole[row + x]) {
-        x++;
-        continue;
+
+    // Find the first and last hole pixel on this row so dual-speaker gaps in the middle are also cleaned cleanly
+    let firstHole = -1;
+    let lastHole = -1;
+    for (let x = 0; x < width; x++) {
+      if (hole[row + x]) {
+        if (firstHole === -1) firstHole = x;
+        lastHole = x;
       }
-      const start = x;
-      while (x < width && hole[row + x]) x++;
-      const end = x - 1;
-      const spanLen = end - start + 1;
+    }
+    if (firstHole === -1) continue;
 
-      const leftAnchor = start - 1;
-      const rightAnchor = end + 1;
-      const hasLeft = leftAnchor >= 8;
-      const hasRight = rightAnchor <= width - 9;
+    // Compute clean outer left & right reference color for this row (ignores any lingering shadow near the mask)
+    const refLeftX = Math.min(Math.max(4, firstHole - edgeSkip), outerStrip);
+    const refRightX = Math.max(Math.min(width - 5, lastHole + edgeSkip), width - 1 - outerStrip);
+    const rLRef = orig[(row + refLeftX) * 3];
+    const gLRef = orig[(row + refLeftX) * 3 + 1];
+    const bLRef = orig[(row + refLeftX) * 3 + 2];
+    const rRRef = orig[(row + refRightX) * 3];
+    const gRRef = orig[(row + refRightX) * 3 + 1];
+    const bRRef = orig[(row + refRightX) * 3 + 2];
 
-      // Available clean horizontal patch width on each side
-      let leftAvail = 0;
-      if (hasLeft) {
-        let lx = leftAnchor;
-        while (lx >= 0 && !hole[row + lx] && leftAvail < 180) {
-          leftAvail++;
-          lx--;
-        }
-      }
-      let rightAvail = 0;
-      if (hasRight) {
-        let rx = rightAnchor;
-        while (rx < width && !hole[row + rx] && rightAvail < 180) {
-          rightAvail++;
-          rx++;
-        }
-      }
+    // Step anchor outward past any lingering shadow halo
+    let leftAnchor = Math.max(4, firstHole - edgeSkip);
+    while (leftAnchor > outerStrip) {
+      const i = (row + leftAnchor) * 3;
+      const d =
+        Math.abs(orig[i] - rLRef) +
+        Math.abs(orig[i + 1] - gLRef) +
+        Math.abs(orig[i + 2] - bLRef);
+      if (d <= 48) break;
+      leftAnchor--;
+    }
 
-      for (let i = 0; i < spanLen; i++) {
-        const px = start + i;
-        const t = spanLen > 1 ? i / (spanLen - 1) : 0.5;
-        // Smooth cosine blend weight (0 at left edge -> 1 at right edge)
-        const wRight = 0.5 - 0.5 * Math.cos(Math.PI * t);
+    let rightAnchor = Math.min(width - 5, lastHole + edgeSkip);
+    while (rightAnchor < width - 1 - outerStrip) {
+      const i = (row + rightAnchor) * 3;
+      const d =
+        Math.abs(orig[i] - rRRef) +
+        Math.abs(orig[i + 1] - gRRef) +
+        Math.abs(orig[i + 2] - bRRef);
+      if (d <= 48) break;
+      rightAnchor++;
+    }
 
-        // Mirror clean texture into the hole so waves/gradients stay crisp without stretching streaks
-        const lOffset = leftAvail > 1 ? (i % (leftAvail * 2)) : 0;
-        const lMirror = lOffset < leftAvail ? lOffset : leftAvail * 2 - 1 - lOffset;
-        const srcL = Math.max(0, leftAnchor - lMirror);
+    const start = Math.max(0, leftAnchor + 1);
+    const end = Math.min(width - 1, rightAnchor - 1);
+    if (end < start) continue;
 
-        const distR = spanLen - 1 - i;
-        const rOffset = rightAvail > 1 ? (distR % (rightAvail * 2)) : 0;
-        const rMirror = rOffset < rightAvail ? rOffset : rightAvail * 2 - 1 - rOffset;
-        const srcR = Math.min(width - 1, rightAnchor + rMirror);
+    const spanLen = end - start + 1;
+    const leftAvail = Math.min(160, Math.max(1, leftAnchor - 4));
+    const rightAvail = Math.min(160, Math.max(1, width - 5 - rightAnchor));
+    const hasLeft = leftAnchor >= 10;
+    const hasRight = rightAnchor <= width - 11;
 
-        const dstIdx = (row + px) * 3;
-        if (hasLeft && hasRight) {
-          const lIdx = (row + srcL) * 3;
-          const rIdx = (row + srcR) * 3;
-          out[dstIdx] = Math.round(orig[lIdx] * (1 - wRight) + orig[rIdx] * wRight);
-          out[dstIdx + 1] = Math.round(orig[lIdx + 1] * (1 - wRight) + orig[rIdx + 1] * wRight);
-          out[dstIdx + 2] = Math.round(orig[lIdx + 2] * (1 - wRight) + orig[rIdx + 2] * wRight);
-        } else if (hasLeft) {
-          const lIdx = (row + srcL) * 3;
-          out[dstIdx] = orig[lIdx];
-          out[dstIdx + 1] = orig[lIdx + 1];
-          out[dstIdx + 2] = orig[lIdx + 2];
-        } else if (hasRight) {
-          const rIdx = (row + srcR) * 3;
-          out[dstIdx] = orig[rIdx];
-          out[dstIdx + 1] = orig[rIdx + 1];
-          out[dstIdx + 2] = orig[rIdx + 2];
-        }
+    for (let i = 0; i < spanLen; i++) {
+      const px = start + i;
+      const t = spanLen > 1 ? i / (spanLen - 1) : 0.5;
+      const wRight = 0.5 - 0.5 * Math.cos(Math.PI * t);
+
+      const lOffset = leftAvail > 1 ? i % (leftAvail * 2) : 0;
+      const lMirror = lOffset < leftAvail ? lOffset : leftAvail * 2 - 1 - lOffset;
+      const srcL = Math.max(4, leftAnchor - lMirror);
+
+      const distR = spanLen - 1 - i;
+      const rOffset = rightAvail > 1 ? distR % (rightAvail * 2) : 0;
+      const rMirror = rOffset < rightAvail ? rOffset : rightAvail * 2 - 1 - rOffset;
+      const srcR = Math.min(width - 5, rightAnchor + rMirror);
+
+      const dstIdx = (row + px) * 3;
+      if (hasLeft && hasRight) {
+        const lIdx = (row + srcL) * 3;
+        const rIdx = (row + srcR) * 3;
+        out[dstIdx] = Math.round(orig[lIdx] * (1 - wRight) + orig[rIdx] * wRight);
+        out[dstIdx + 1] = Math.round(orig[lIdx + 1] * (1 - wRight) + orig[rIdx + 1] * wRight);
+        out[dstIdx + 2] = Math.round(orig[lIdx + 2] * (1 - wRight) + orig[rIdx + 2] * wRight);
+      } else if (hasLeft) {
+        const lIdx = (row + srcL) * 3;
+        out[dstIdx] = orig[lIdx];
+        out[dstIdx + 1] = orig[lIdx + 1];
+        out[dstIdx + 2] = orig[lIdx + 2];
+      } else if (hasRight) {
+        const rIdx = (row + srcR) * 3;
+        out[dstIdx] = orig[rIdx];
+        out[dstIdx + 1] = orig[rIdx + 1];
+        out[dstIdx + 2] = orig[rIdx + 2];
       }
     }
   }
 
-  // Softly smooth ONLY a narrow 4px seam right along the filled region so edges merge invisibly
-  // while keeping the wavy background texture sharp
-  const maskGray = Buffer.alloc(total);
-  for (let i = 0; i < total; i++) maskGray[i] = hole[i] ? 255 : 0;
+  // Only feather a narrow 3px boundary seam so wavy background texture stays razor-sharp (ZERO blur cloud)
+  const boundaryMask = Buffer.alloc(total, 0);
+  for (let y = 1; y < height - 1; y++) {
+    const row = y * width;
+    for (let x = 1; x < width - 1; x++) {
+      const hCur = hole[row + x];
+      if (
+        hCur !== hole[row + x - 1] ||
+        hCur !== hole[row + x + 1] ||
+        hCur !== hole[row - width + x] ||
+        hCur !== hole[row + width + x]
+      ) {
+        boundaryMask[row + x] = 255;
+      }
+    }
+  }
 
-  const [mildSmooth, featheredMask] = await Promise.all([
+  const [seamBlur, seamMask] = await Promise.all([
     sharp(out, { raw: { width, height, channels: 3 } })
-      .blur(2.4)
+      .blur(1.8)
       .raw()
       .toBuffer(),
-    sharp(maskGray, { raw: { width, height, channels: 1 } })
+    sharp(boundaryMask, { raw: { width, height, channels: 1 } })
       .toColourspace('b-w')
-      .blur(4)
+      .blur(3.5)
       .raw()
       .toBuffer(),
   ]);
 
   const finalRgb = Buffer.alloc(total * 3);
   for (let i = 0; i < total; i++) {
-    const m = hole[i] ? 0.55 : Math.min(0.55, (featheredMask[i] / 255) * 0.8);
-    finalRgb[i * 3] = Math.round(out[i * 3] * (1 - m) + mildSmooth[i * 3] * m);
-    finalRgb[i * 3 + 1] = Math.round(out[i * 3 + 1] * (1 - m) + mildSmooth[i * 3 + 1] * m);
-    finalRgb[i * 3 + 2] = Math.round(out[i * 3 + 2] * (1 - m) + mildSmooth[i * 3 + 2] * m);
+    const m = Math.min(0.85, (seamMask[i] / 255) * 1.4);
+    finalRgb[i * 3] = Math.round(out[i * 3] * (1 - m) + seamBlur[i * 3] * m);
+    finalRgb[i * 3 + 1] = Math.round(out[i * 3 + 1] * (1 - m) + seamBlur[i * 3 + 1] * m);
+    finalRgb[i * 3 + 2] = Math.round(out[i * 3 + 2] * (1 - m) + seamBlur[i * 3 + 2] * m);
   }
 
   return sharp(finalRgb, { raw: { width, height, channels: 3 } })
     .jpeg({ quality: 92, mozjpeg: true })
     .toBuffer();
+}
+
+function buildTemplateZoneScrubSvg({
+  scrubTop,
+  scrubBottom,
+  midBgHex,
+  brandHex,
+  topIsDark,
+}: {
+  scrubTop: boolean;
+  scrubBottom: boolean;
+  midBgHex: string;
+  brandHex: string;
+  topIsDark: boolean;
+}): string {
+  const topBlock = scrubTop
+    ? `
+  <rect x="0" y="0" width="1080" height="365" fill="url(#scrubTopGrad)" />
+  <rect x="0" y="0" width="1080" height="365" fill="url(#cornerGlowL)" />
+  <rect x="0" y="0" width="1080" height="365" fill="url(#cornerGlowR)" />`
+    : '';
+  const bottomBlock = scrubBottom
+    ? `
+  <rect x="0" y="790" width="1080" height="560" fill="url(#scrubBottomGrad)" />`
+    : '';
+  const glowOp = topIsDark ? '0.24' : '0.22';
+  return `
+<svg width="1080" height="1350" viewBox="0 0 1080 1350" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="scrubTopGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="${midBgHex}" stop-opacity="1" />
+      <stop offset="74%" stop-color="${midBgHex}" stop-opacity="1" />
+      <stop offset="90%" stop-color="${midBgHex}" stop-opacity="0.86" />
+      <stop offset="100%" stop-color="${midBgHex}" stop-opacity="0" />
+    </linearGradient>
+    <radialGradient id="cornerGlowL" cx="4%" cy="6%" r="34%">
+      <stop offset="0%" stop-color="${brandHex}" stop-opacity="${glowOp}" />
+      <stop offset="100%" stop-color="${brandHex}" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="cornerGlowR" cx="96%" cy="6%" r="34%">
+      <stop offset="0%" stop-color="${brandHex}" stop-opacity="${glowOp}" />
+      <stop offset="100%" stop-color="${brandHex}" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="scrubBottomGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="${midBgHex}" stop-opacity="0" />
+      <stop offset="16%" stop-color="${midBgHex}" stop-opacity="0.96" />
+      <stop offset="26%" stop-color="${midBgHex}" stop-opacity="1" />
+      <stop offset="100%" stop-color="${midBgHex}" stop-opacity="1" />
+    </linearGradient>
+  </defs>${topBlock}${bottomBlock}
+</svg>`;
 }
 
 /**
@@ -953,14 +1209,35 @@ export async function processUploadedTemplate(
       .toBuffer();
   }
 
-  const [thumbBuffer, topZone, bottomZone] = await Promise.all([
-    sharp(fullBuffer)
-      .resize(400, 500, { fit: 'cover', kernel: 'lanczos3' })
-      .jpeg({ quality: 86, mozjpeg: true })
-      .toBuffer(),
-    analyzeTemplateZone(fullBuffer, 0, 300),
-    analyzeTemplateZone(fullBuffer, 880, 470),
+  const [topZone, midZone, bottomZone] = await Promise.all([
+    analyzeTemplateZone(fullBuffer, 0, 310),
+    analyzeTemplateZone(fullBuffer, 390, 380),
+    analyzeTemplateZone(fullBuffer, 840, 510),
   ]);
+
+  const palette = await extractTemplateBrandPalette(fullBuffer, midZone.bgHex);
+
+  // Scrub old text/logos/cards directly out of the saved template background while preserving
+  // the crisp middle texture and subtle brand-colored top corner atmosphere
+  if (topZone.hasContent || bottomZone.hasContent) {
+    const scrubSvg = buildTemplateZoneScrubSvg({
+      scrubTop: topZone.hasContent,
+      scrubBottom: bottomZone.hasContent,
+      midBgHex: midZone.bgHex,
+      brandHex: palette.brandHex,
+      topIsDark: midZone.isDark,
+    });
+    const scrubPng = await sharp(Buffer.from(scrubSvg)).png().toBuffer();
+    fullBuffer = await sharp(fullBuffer)
+      .composite([{ input: scrubPng, top: 0, left: 0 }])
+      .jpeg({ quality: 92, mozjpeg: true })
+      .toBuffer();
+  }
+
+  const thumbBuffer = await sharp(fullBuffer)
+    .resize(400, 500, { fit: 'cover', kernel: 'lanczos3' })
+    .jpeg({ quality: 86, mozjpeg: true })
+    .toBuffer();
 
   return {
     fullBuffer,
@@ -969,11 +1246,15 @@ export async function processUploadedTemplate(
     isExact4x5,
     originalSize,
     personRemoved,
-    topIsDark: topZone.isDark,
-    bottomIsDark: bottomZone.isDark,
-    topBgHex: topZone.bgHex,
-    bottomBgHex: bottomZone.bgHex,
-    topHasContent: topZone.hasContent,
-    bottomHasContent: bottomZone.hasContent,
+    topIsDark: topZone.hasContent ? midZone.isDark : topZone.isDark,
+    bottomIsDark: bottomZone.hasContent ? midZone.isDark : bottomZone.isDark,
+    topBgHex: topZone.hasContent ? midZone.bgHex : topZone.bgHex,
+    bottomBgHex: bottomZone.hasContent ? midZone.bgHex : bottomZone.bgHex,
+    topHasContent: false,
+    bottomHasContent: false,
+    brandHex: palette.brandHex,
+    brandDarkHex: palette.brandDarkHex,
+    accentHex: palette.accentHex,
+    bottomStyle: palette.bottomStyle,
   };
 }
