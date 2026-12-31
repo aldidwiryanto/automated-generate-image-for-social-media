@@ -75,7 +75,7 @@ export async function GET(request: Request) {
   for (const config of configs || []) {
     try {
       const targetHour = Number(config.schedule_hour ?? 9);
-      if (!force && currentHourWIB !== targetHour) {
+      if (!force && currentHourWIB < targetHour) {
         const reason = `Belum jam jadwal (sekarang ${String(currentHourWIB).padStart(2, '0')}:00 WIB, jadwal ${String(targetHour).padStart(2, '0')}:00 WIB).`;
         console.log('[daily-post] Skipped:', { user_id: config.user_id, reason });
         results.push({

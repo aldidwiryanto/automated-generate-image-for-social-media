@@ -1,4 +1,42 @@
+import sharp from 'sharp';
+
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+
+const FALLBACK_PALETTES = [
+  { top: '#f4f8ff', mid: '#dbeafe', bottom: '#bfdbfe', glow: '#ffffff', wave: '#93c5fd', accent: '#fde047' },
+  { top: '#f5f9ff', mid: '#e0f2fe', bottom: '#bae6fd', glow: '#ffffff', wave: '#7dd3fc', accent: '#facc15' },
+  { top: '#f8fafc', mid: '#dbeafe', bottom: '#c7d2fe', glow: '#ffffff', wave: '#a5b4fc', accent: '#fde047' },
+  { top: '#f0f7ff', mid: '#e0e7ff', bottom: '#bfdbfe', glow: '#f8fafc', wave: '#93c5fd', accent: '#fcd34d' },
+];
+
+async function buildStudioFallbackBackground(): Promise<Buffer> {
+  const palette = FALLBACK_PALETTES[Math.floor(Math.random() * FALLBACK_PALETTES.length)];
+  const shift = Math.floor(Math.random() * 140) - 70;
+  const svg = `
+<svg width="1080" height="1350" viewBox="0 0 1080 1350" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="fbBase" x1="0" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="${palette.top}" />
+      <stop offset="52%" stop-color="${palette.mid}" />
+      <stop offset="100%" stop-color="${palette.bottom}" />
+    </linearGradient>
+    <radialGradient id="fbGlow" cx="50%" cy="40%" r="48%">
+      <stop offset="0%" stop-color="${palette.glow}" stop-opacity="0.9" />
+      <stop offset="100%" stop-color="${palette.mid}" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="fbAccent" cx="${72 + Math.round(shift / 10)}%" cy="22%" r="36%">
+      <stop offset="0%" stop-color="${palette.accent}" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="${palette.accent}" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="1080" height="1350" fill="url(#fbBase)" />
+  <rect width="1080" height="1350" fill="url(#fbGlow)" />
+  <rect width="1080" height="1350" fill="url(#fbAccent)" />
+  <path d="M -80 ${520 + shift} C 260 ${380 - shift}, 680 ${640 + shift}, 1160 ${440 - shift} L 1160 1350 L -80 1350 Z" fill="${palette.wave}" fill-opacity="0.22" />
+  <path d="M -80 ${720 - shift} C 320 ${580 + shift}, 740 ${820 - shift}, 1160 ${650 + shift} L 1160 1350 L -80 1350 Z" fill="${palette.wave}" fill-opacity="0.16" />
+</svg>`;
+  return sharp(Buffer.from(svg)).jpeg({ quality: 92, mozjpeg: true }).toBuffer();
+}
 
 export function buildSmartCaption({ topic, city }: { topic: string; city?: string }): string {
   const cleanTopic = topic.replace(/^poster\s+/i, '').trim() || 'pelatihan dan pengembangan skill digital';
@@ -76,25 +114,33 @@ export async function generateImage({
   const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(imagePrompt)}?width=1080&height=1350&nologo=true&seed=${seed}`;
 
   let lastStatus = 0;
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    const res = await fetch(url);
-    if (res.ok) {
-      const contentType = res.headers.get('content-type') || 'image/jpeg';
-      const arrayBuffer = await res.arrayBuffer();
-      const buffer = Buffer.from(arrayBuffer);
-      if (buffer.length > 0) {
-        return { buffer, mimeType: contentType, prompt: imagePrompt };
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) {
+        const contentType = res.headers.get('content-type') || 'image/jpeg';
+        const arrayBuffer = await res.arrayBuffer();
+        const buffer = Buffer.from(arrayBuffer);
+        if (buffer.length > 0) {
+          return { buffer, mimeType: contentType, prompt: imagePrompt };
+        }
+      } else {
+        lastStatus = res.status;
+        const retryable = [429, 502, 503, 504].includes(res.status);
+        if (!retryable || attempt === 2) break;
+        await new Promise((resolve) => setTimeout(resolve, attempt * 1200));
       }
-      throw new Error('Provider gambar mengembalikan file kosong.');
+    } catch {
+      lastStatus = 0;
+      if (attempt === 2) break;
     }
-
-    lastStatus = res.status;
-    const retryable = [429, 502, 503, 504].includes(res.status);
-    if (!retryable || attempt === 3) break;
-    await new Promise((resolve) => setTimeout(resolve, attempt * 1500));
   }
 
-  throw new Error(
-    `Server gambar (Pollinations.ai) sedang sibuk (${lastStatus}). Silakan coba klik Generate lagi beberapa saat lagi.`
-  );
+  console.warn(`[generateImage] Pollinations unavailable (${lastStatus || 'network'}), using studio fallback background.`);
+  const fallbackBuffer = await buildStudioFallbackBackground();
+  return {
+    buffer: fallbackBuffer,
+    mimeType: 'image/jpeg',
+    prompt: `${imagePrompt} [studio-fallback]`,
+  };
 }
