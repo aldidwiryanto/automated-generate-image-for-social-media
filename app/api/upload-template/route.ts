@@ -79,6 +79,10 @@ export async function POST(request: Request) {
       person_removed: processed.personRemoved,
       top_is_dark: processed.topIsDark,
       bottom_is_dark: processed.bottomIsDark,
+      top_bg_hex: processed.topBgHex,
+      bottom_bg_hex: processed.bottomBgHex,
+      top_has_content: processed.topHasContent,
+      bottom_has_content: processed.bottomHasContent,
       created_at: new Date().toISOString(),
     };
 

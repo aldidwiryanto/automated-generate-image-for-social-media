@@ -15,6 +15,10 @@ export interface CustomPosterTemplate {
   person_removed?: boolean;
   top_is_dark?: boolean;
   bottom_is_dark?: boolean;
+  top_bg_hex?: string;
+  bottom_bg_hex?: string;
+  top_has_content?: boolean;
+  bottom_has_content?: boolean;
   created_at: string;
 }
 
@@ -37,9 +41,11 @@ export interface PosterMeta {
   label_atas?: string;
   judul_acara: string;
   subjudul: string;
+  jumlah_narasumber?: 1 | 2;
   narasumber_1: string;
   narasumber_2?: string;
   foto_narasumber?: string;
+  foto_narasumber_2?: string;
   foto_background_asli?: string;
   background_mode?: 'ai' | 'photo';
   template_id?: PosterTemplateId;
@@ -63,8 +69,11 @@ export const DEFAULT_POSTER_META: PosterMeta = {
   label_atas: 'PROGRAM PELATIHAN & WORKSHOP',
   judul_acara: 'CREATIVE COURSE',
   subjudul: 'Pelatihan Digital Marketing & Konten Promosi',
+  jumlah_narasumber: 1,
   narasumber_1: 'Aldi Dwi Ryanto | Pemateri Pelatihan',
+  narasumber_2: '',
   foto_narasumber: '',
+  foto_narasumber_2: 'none',
   foto_background_asli: '',
   background_mode: 'ai',
   template_id: 'classic',

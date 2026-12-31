@@ -76,6 +76,8 @@ export default function HomePage() {
   const [loading, setLoading] = useState(false);
   const [uploadingSpeaker, setUploadingSpeaker] = useState(false);
   const [speakerUploadNote, setSpeakerUploadNote] = useState('');
+  const [uploadingSpeaker2, setUploadingSpeaker2] = useState(false);
+  const [speaker2UploadNote, setSpeaker2UploadNote] = useState('');
   const [uploadingTemplate, setUploadingTemplate] = useState(false);
   const [templateUploadNote, setTemplateUploadNote] = useState('');
   const [spinningField, setSpinningField] = useState<PosterRandomField | null>(null);
@@ -481,6 +483,84 @@ export default function HomePage() {
       posterMetaRef.current = next;
       return next;
     });
+  }
+
+  function handleSelectSpeakerCount(count: 1 | 2) {
+    setPosterMeta((prev) => {
+      const next: PosterMeta = { ...prev, jumlah_narasumber: count };
+      posterMetaRef.current = next;
+      return next;
+    });
+  }
+
+  async function handleUploadSpeaker2Photo(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setUploadingSpeaker2(true);
+    setSpeaker2UploadNote('Memproses foto narasumber 2...');
+    try {
+      const { blob: cutoutBlob } = await removePhotoBackgroundClient(file, (label) => {
+        setSpeaker2UploadNote(label);
+      });
+
+      const fileName = `${file.name.replace(/\.[^.]+$/, '')}-cutout2.png`;
+      setSpeaker2UploadNote('Merapikan tepi foto narasumber 2...');
+      const formData = new FormData();
+      formData.append('file', cutoutBlob, fileName);
+
+      const headers: Record<string, string> = {};
+      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+
+      const res = await fetch('/api/upload-speaker', {
+        method: 'POST',
+        headers,
+        body: formData,
+      });
+      const data = await res.json().catch(() => ({
+        error: `Server mengembalikan status HTTP ${res.status}.`,
+      }));
+      if (!res.ok || !data.url) {
+        notify(data.error || 'Gagal mengunggah foto narasumber 2.', 'err');
+        return;
+      }
+
+      const latestMeta = posterMetaRef.current;
+      const updatedMeta: PosterMeta = {
+        ...latestMeta,
+        jumlah_narasumber: 2,
+        foto_narasumber_2: data.url,
+      };
+      posterMetaRef.current = updatedMeta;
+      setPosterMeta(updatedMeta);
+
+      const savePayload = {
+        content_topic: contentTopic,
+        image_style: imageStyle,
+        gemini_api_key: geminiKey,
+        auto_post_enabled: autoGenerateEnabled,
+        schedule_hour: scheduleHour,
+        poster_meta: updatedMeta,
+      };
+      const saveSnapshot = JSON.stringify(savePayload);
+      const saveRes = await fetch('/api/config', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: saveSnapshot,
+      });
+      if (saveRes.ok) {
+        lastSavedSnapshotRef.current = saveSnapshot;
+      }
+
+      notify('Foto narasumber 2 berhasil dipotong AI dan tersimpan otomatis.', 'ok');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Gagal memproses foto narasumber 2.';
+      notify(`Gagal memotong/mengunggah foto narasumber 2: ${message}`, 'err');
+    } finally {
+      setUploadingSpeaker2(false);
+      setSpeaker2UploadNote('');
+    }
   }
 
   function handleSelectTemplate(templateId: PosterTemplateId) {
@@ -1441,12 +1521,42 @@ export default function HomePage() {
               />
             </label>
 
-            {/* Detail Teks Poster & Foto Narasumber Tunggal */}
+            {/* Detail Teks Poster & Foto Narasumber */}
             <details open className="rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50/70 dark:bg-zinc-950/50 p-4">
               <summary className="cursor-pointer text-xs font-semibold text-zinc-800 dark:text-zinc-200 select-none">
                 Detail Poster &amp; Narasumber (Foto, Judul, Jadwal, Benefit, Kontak)
               </summary>
               <div className="grid gap-3 sm:grid-cols-2 mt-4">
+                <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/80 px-3.5 py-2.5">
+                  <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                    Jumlah Narasumber
+                  </span>
+                  <div className="inline-grid grid-cols-2 rounded-lg bg-zinc-100 dark:bg-zinc-950 p-1 border border-zinc-200 dark:border-zinc-800">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectSpeakerCount(1)}
+                      className={`rounded-md px-3 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                        (posterMeta.jumlah_narasumber || 1) === 1
+                          ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                          : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
+                      }`}
+                    >
+                      1 Orang
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectSpeakerCount(2)}
+                      className={`rounded-md px-3 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                        posterMeta.jumlah_narasumber === 2
+                          ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 shadow-xs'
+                          : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-800 dark:hover:text-zinc-200'
+                      }`}
+                    >
+                      2 Orang
+                    </button>
+                  </div>
+                </div>
+
                 <div className="sm:col-span-2 flex flex-col sm:flex-row sm:items-center gap-4 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/80 p-4">
                   {posterMeta.foto_narasumber === 'none' ? (
                     <div className="mx-auto sm:mx-0 w-44 sm:w-52 aspect-[4/5] rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950/60 flex flex-col items-center justify-center text-center px-3 shrink-0">
@@ -1485,7 +1595,9 @@ export default function HomePage() {
                   <div className="flex-1 space-y-3">
                     <label className="block space-y-1 text-xs">
                       <span className="font-medium text-zinc-700 dark:text-zinc-300">
-                        Narasumber Tunggal (Nama | Jabatan)
+                        {posterMeta.jumlah_narasumber === 2
+                          ? 'Narasumber 1 (Nama | Jabatan)'
+                          : 'Narasumber Tunggal (Nama | Jabatan)'}
                       </span>
                       <input
                         type="text"
@@ -1571,6 +1683,85 @@ export default function HomePage() {
                     )}
                   </div>
                 </div>
+
+                {/* Narasumber 2 (Opsional, muncul saat pilih 2 Orang) */}
+                {posterMeta.jumlah_narasumber === 2 && (
+                  <div className="sm:col-span-2 flex flex-col sm:flex-row sm:items-center gap-4 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/80 p-4">
+                    {!posterMeta.foto_narasumber_2 || posterMeta.foto_narasumber_2 === 'none' ? (
+                      <div className="mx-auto sm:mx-0 w-36 sm:w-44 aspect-[4/5] rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950/60 flex flex-col items-center justify-center text-center px-3 shrink-0">
+                        <svg className="h-6 w-6 text-zinc-400 dark:text-zinc-500 mb-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                          <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+                          <circle cx="9" cy="9" r="2" />
+                          <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+                        </svg>
+                        <span className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+                          Foto Narasumber 2
+                        </span>
+                      </div>
+                    ) : (
+                      <a
+                        href={posterMeta.foto_narasumber_2}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Klik untuk melihat foto narasumber 2 ukuran penuh"
+                        className="relative mx-auto sm:mx-0 w-36 sm:w-44 aspect-[4/5] rounded-xl border border-sky-200/80 dark:border-zinc-700 bg-gradient-to-b from-sky-50 to-blue-100/70 dark:from-zinc-800 dark:to-zinc-900 overflow-hidden flex items-end justify-center shrink-0 pt-2 hover:border-blue-400 dark:hover:border-blue-500 transition-colors cursor-zoom-in"
+                      >
+                        <img
+                          src={posterMeta.foto_narasumber_2}
+                          alt="Foto narasumber 2"
+                          className="relative z-10 max-h-full max-w-full object-contain drop-shadow-[0_6px_12px_rgba(11,37,84,0.28)]"
+                        />
+                      </a>
+                    )}
+                    <div className="flex-1 space-y-3">
+                      <label className="block space-y-1 text-xs">
+                        <span className="font-medium text-zinc-700 dark:text-zinc-300">
+                          Narasumber 2 (Nama | Jabatan, Opsional)
+                        </span>
+                        <input
+                          type="text"
+                          value={posterMeta.narasumber_2 || ''}
+                          onChange={(e) => setPosterMeta({ ...posterMeta, narasumber_2: e.target.value })}
+                          placeholder="Contoh: Rina Putri | Praktisi Digital"
+                          className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-xs"
+                        />
+                      </label>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-[0.98] px-2.5 py-1.5 text-[11px] font-medium text-zinc-700 dark:text-zinc-200 cursor-pointer transition-all">
+                          <input
+                            type="file"
+                            accept="image/png,image/webp,image/jpeg"
+                            onChange={handleUploadSpeaker2Photo}
+                            disabled={uploadingSpeaker2 || loading}
+                            className="sr-only"
+                          />
+                          {uploadingSpeaker2 ? 'Memproses AI...' : 'Upload / Ganti Foto'}
+                        </label>
+                        {posterMeta.foto_narasumber_2 && posterMeta.foto_narasumber_2 !== 'none' && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next: PosterMeta = {
+                                ...posterMeta,
+                                foto_narasumber_2: 'none',
+                              };
+                              posterMetaRef.current = next;
+                              setPosterMeta(next);
+                            }}
+                            className="rounded-md border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 dark:hover:bg-rose-950/90 active:scale-[0.98] px-2.5 py-1.5 text-[11px] font-medium text-rose-700 dark:text-rose-300 transition-all"
+                          >
+                            Hapus Foto
+                          </button>
+                        )}
+                      </div>
+                      {uploadingSpeaker2 && speaker2UploadNote && (
+                        <p className="text-[11px] font-medium text-blue-600 dark:text-blue-400">
+                          {speaker2UploadNote}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 {/* Pilihan Template Poster */}
                 <div className="sm:col-span-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/80 p-3.5 space-y-3">

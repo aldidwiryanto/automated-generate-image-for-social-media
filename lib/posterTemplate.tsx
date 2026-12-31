@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ImageResponse } from 'next/og';
 import sharp, { type OverlayOptions } from 'sharp';
+import { analyzeTemplateZone } from './cutoutRefine';
 import {
   DEFAULT_POSTER_META,
   LEGACY_DEFAULT_SPEAKER_1,
@@ -73,6 +74,18 @@ function parseSpeaker(raw: string): { name: string; role: string } {
   };
 }
 
+function parseOptionalSpeaker(raw?: string): { name: string; role: string } | null {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  const parts = trimmed.split('|').map((s) => s.trim());
+  const name = parts[0] || '';
+  if (!name) return null;
+  return {
+    name,
+    role: parts[1] || 'Pemateri Tamu',
+  };
+}
+
 function parseList(raw: string, maxItems: number): string[] {
   return raw
     .split(/[\n,]+/)
@@ -99,9 +112,25 @@ async function loadSpeakerBuffer(customUrl?: string): Promise<Buffer> {
   return fs.readFile(localPath);
 }
 
+async function loadOptionalSpeakerBuffer(customUrl?: string): Promise<Buffer | null> {
+  const trimmedUrl = (customUrl || '').trim();
+  if (!trimmedUrl || trimmedUrl === 'none') return null;
+  if (!trimmedUrl.startsWith('http://') && !trimmedUrl.startsWith('https://')) return null;
+  try {
+    const res = await fetch(trimmedUrl);
+    if (!res.ok) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    return buf.length > 0 ? buf : null;
+  } catch {
+    return null;
+  }
+}
+
 async function buildSpeakerAndShadow(
   speakerInput: Buffer,
-  fadeBottom = true
+  fadeBottom = true,
+  maxWidth = 495,
+  maxHeight = 735
 ): Promise<{
   speakerPng: Buffer;
   shadowPng: Buffer;
@@ -117,8 +146,8 @@ async function buildSpeakerAndShadow(
 
   const resized = await cleaned
     .resize({
-      width: 495,
-      height: 735,
+      width: maxWidth,
+      height: maxHeight,
       fit: 'inside',
       kernel: 'lanczos3',
     })
@@ -476,6 +505,7 @@ interface PosterRenderData {
   titleText: string;
   subtitleText: string;
   speaker: { name: string; role: string };
+  speaker2: { name: string; role: string } | null;
   benefits: string[];
   requirements: string[];
   meta: PosterMeta;
@@ -487,6 +517,7 @@ function renderClassicTemplate({
   titleText,
   subtitleText,
   speaker,
+  speaker2,
   benefits,
   requirements,
   meta,
@@ -624,71 +655,75 @@ function renderClassicTemplate({
       {/* Center Stage Spacer */}
       <div style={{ flex: 1, display: 'flex' }} />
 
-      {/* Single Speaker Nameplate */}
+      {/* Speaker Nameplate(s) */}
       <div
         style={{
           position: 'relative',
           display: 'flex',
           justifyContent: 'center',
-          paddingLeft: '54px',
-          paddingRight: '54px',
+          gap: '18px',
+          paddingLeft: '48px',
+          paddingRight: '48px',
           marginBottom: '14px',
           width: '100%',
         }}
       >
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            backgroundColor: 'rgba(255, 255, 255, 0.96)',
-            border: '2px solid rgba(23, 73, 150, 0.24)',
-            borderRadius: '16px',
-            padding: '10px 34px',
-            minWidth: '340px',
-            boxShadow: '0 10px 26px rgba(11, 41, 89, 0.18)',
-          }}
-        >
+        {(speaker2 ? [speaker, speaker2] : [speaker]).map((spk, idx) => (
           <div
+            key={idx}
             style={{
               display: 'flex',
-              fontSize: '24px',
-              fontWeight: 800,
-              letterSpacing: '-0.015em',
-              color: '#0b2959',
-            }}
-          >
-            {speaker.name}
-          </div>
-          <div
-            style={{
-              display: 'flex',
+              flexDirection: 'column',
               alignItems: 'center',
-              gap: '8px',
-              marginTop: '3px',
+              backgroundColor: 'rgba(255, 255, 255, 0.96)',
+              border: '2px solid rgba(23, 73, 150, 0.24)',
+              borderRadius: '16px',
+              padding: speaker2 ? '10px 26px' : '10px 34px',
+              minWidth: speaker2 ? '290px' : '340px',
+              boxShadow: '0 10px 26px rgba(11, 41, 89, 0.18)',
             }}
           >
             <div
               style={{
-                width: '7px',
-                height: '7px',
-                borderRadius: '999px',
-                backgroundColor: '#eab308',
                 display: 'flex',
-              }}
-            />
-            <span
-              style={{
-                fontSize: '15px',
-                fontWeight: 600,
-                color: '#1d56a8',
-                letterSpacing: '0.01em',
+                fontSize: speaker2 ? '21px' : '24px',
+                fontWeight: 800,
+                letterSpacing: '-0.015em',
+                color: '#0b2959',
               }}
             >
-              {speaker.role}
-            </span>
+              {spk.name}
+            </div>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                marginTop: '3px',
+              }}
+            >
+              <div
+                style={{
+                  width: '7px',
+                  height: '7px',
+                  borderRadius: '999px',
+                  backgroundColor: '#eab308',
+                  display: 'flex',
+                }}
+              />
+              <span
+                style={{
+                  fontSize: speaker2 ? '14px' : '15px',
+                  fontWeight: 600,
+                  color: '#1d56a8',
+                  letterSpacing: '0.01em',
+                }}
+              >
+                {spk.role}
+              </span>
+            </div>
           </div>
-        </div>
+        ))}
       </div>
 
       {/* Bottom Information Architecture */}
@@ -974,6 +1009,7 @@ function renderMinimalTemplate({
   titleText,
   subtitleText,
   speaker,
+  speaker2,
   benefits,
   requirements,
   meta,
@@ -1117,67 +1153,73 @@ function renderMinimalTemplate({
       {/* Open Portrait Stage */}
       <div style={{ flex: 1, display: 'flex' }} />
 
-      {/* Royal-Blue Pill Speaker Nameplate */}
+      {/* Royal-Blue Pill Speaker Nameplate(s) */}
       <div
         style={{
           position: 'relative',
           display: 'flex',
           justifyContent: 'center',
+          gap: '22px',
+          paddingLeft: '48px',
+          paddingRight: '48px',
           width: '100%',
           marginBottom: '30px',
         }}
       >
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            background: 'linear-gradient(180deg, #265ec0 0%, #1b4a9c 100%)',
-            borderRadius: '999px',
-            padding: '12px 54px',
-            minWidth: '220px',
-            boxShadow: '0 10px 26px rgba(18, 56, 125, 0.26)',
-          }}
-        >
-          <span
-            style={{
-              fontSize: '27px',
-              fontWeight: 800,
-              color: '#ffffff',
-              letterSpacing: '-0.015em',
-              lineHeight: 1.15,
-            }}
-          >
-            {speaker.name}
-          </span>
+        {(speaker2 ? [speaker, speaker2] : [speaker]).map((spk, idx) => (
           <div
+            key={idx}
             style={{
               display: 'flex',
+              flexDirection: 'column',
               alignItems: 'center',
-              gap: '7px',
-              marginTop: '3px',
+              background: 'linear-gradient(180deg, #265ec0 0%, #1b4a9c 100%)',
+              borderRadius: '999px',
+              padding: speaker2 ? '11px 36px' : '12px 54px',
+              minWidth: speaker2 ? '240px' : '220px',
+              boxShadow: '0 10px 26px rgba(18, 56, 125, 0.26)',
             }}
           >
-            <div
-              style={{
-                width: '6px',
-                height: '6px',
-                borderRadius: '999px',
-                backgroundColor: '#dbeafe',
-                display: 'flex',
-              }}
-            />
             <span
               style={{
-                fontSize: '16px',
-                fontWeight: 600,
-                color: '#dbeafe',
+                fontSize: speaker2 ? '23px' : '27px',
+                fontWeight: 800,
+                color: '#ffffff',
+                letterSpacing: '-0.015em',
+                lineHeight: 1.15,
               }}
             >
-              {speaker.role}
+              {spk.name}
             </span>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '7px',
+                marginTop: '3px',
+              }}
+            >
+              <div
+                style={{
+                  width: '6px',
+                  height: '6px',
+                  borderRadius: '999px',
+                  backgroundColor: '#dbeafe',
+                  display: 'flex',
+                }}
+              />
+              <span
+                style={{
+                  fontSize: speaker2 ? '15px' : '16px',
+                  fontWeight: 600,
+                  color: '#dbeafe',
+                }}
+              >
+                {spk.role}
+              </span>
+            </div>
           </div>
-        </div>
+        ))}
       </div>
 
       {/* Boxless Horizontal Schedule Strip */}
@@ -1438,6 +1480,7 @@ function renderDiagonalTemplate({
   titleText,
   subtitleText,
   speaker,
+  speaker2,
   benefits,
   requirements,
   meta,
@@ -1445,9 +1488,23 @@ function renderDiagonalTemplate({
   const titleFontSize =
     titleText.length > 30 ? '48px' : titleText.length > 20 ? '60px' : '76px';
   const subtitleFontSize = subtitleText.length > 48 ? '21px' : '26px';
-  const speakerCombinedLen = speaker.name.length + speaker.role.length;
-  const speakerNameSize = speakerCombinedLen > 28 ? '27px' : '34px';
-  const speakerRoleSize = speakerCombinedLen > 28 ? '23px' : '30px';
+  const speakerCombinedLen = speaker2
+    ? speaker.name.length + speaker.role.length + speaker2.name.length + speaker2.role.length
+    : speaker.name.length + speaker.role.length;
+  const speakerNameSize = speaker2
+    ? speakerCombinedLen > 52
+      ? '19px'
+      : '23px'
+    : speakerCombinedLen > 28
+    ? '27px'
+    : '34px';
+  const speakerRoleSize = speaker2
+    ? speakerCombinedLen > 52
+      ? '16px'
+      : '19px'
+    : speakerCombinedLen > 28
+    ? '23px'
+    : '30px';
   const scheduleCombinedLen =
     (meta.tanggal || '').length + (meta.jam || '').length + (meta.lokasi || '').length;
   const scheduleFontSize = scheduleCombinedLen > 54 ? '18px' : '21px';
@@ -1561,45 +1618,93 @@ function renderDiagonalTemplate({
         }}
       >
         <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
-          {/* Single-Line Speaker Row */}
+          {/* Speaker Row (1 or 2 speakers) */}
           <div
             style={{
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: '14px',
+              gap: speaker2 ? '20px' : '14px',
               width: '100%',
             }}
           >
-            <span
-              style={{
-                fontSize: speakerNameSize,
-                fontWeight: 800,
-                color: '#ffffff',
-                letterSpacing: '-0.015em',
-              }}
-            >
-              {speaker.name}
-            </span>
-            <div
-              style={{
-                width: '10px',
-                height: '10px',
-                borderRadius: '999px',
-                backgroundColor: '#facc15',
-                display: 'flex',
-                flexShrink: 0,
-              }}
-            />
-            <span
-              style={{
-                fontSize: speakerRoleSize,
-                fontWeight: 600,
-                color: '#e2eeff',
-              }}
-            >
-              {speaker.role}
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: speaker2 ? '9px' : '14px' }}>
+              <span
+                style={{
+                  fontSize: speakerNameSize,
+                  fontWeight: 800,
+                  color: '#ffffff',
+                  letterSpacing: '-0.015em',
+                }}
+              >
+                {speaker.name}
+              </span>
+              <div
+                style={{
+                  width: speaker2 ? '8px' : '10px',
+                  height: speaker2 ? '8px' : '10px',
+                  borderRadius: '999px',
+                  backgroundColor: '#facc15',
+                  display: 'flex',
+                  flexShrink: 0,
+                }}
+              />
+              <span
+                style={{
+                  fontSize: speakerRoleSize,
+                  fontWeight: 600,
+                  color: '#e2eeff',
+                }}
+              >
+                {speaker.role}
+              </span>
+            </div>
+
+            {speaker2 && (
+              <div
+                style={{
+                  width: '1.5px',
+                  height: '26px',
+                  backgroundColor: 'rgba(255, 255, 255, 0.34)',
+                  display: 'flex',
+                  flexShrink: 0,
+                }}
+              />
+            )}
+
+            {speaker2 && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '9px' }}>
+                <span
+                  style={{
+                    fontSize: speakerNameSize,
+                    fontWeight: 800,
+                    color: '#ffffff',
+                    letterSpacing: '-0.015em',
+                  }}
+                >
+                  {speaker2.name}
+                </span>
+                <div
+                  style={{
+                    width: '8px',
+                    height: '8px',
+                    borderRadius: '999px',
+                    backgroundColor: '#facc15',
+                    display: 'flex',
+                    flexShrink: 0,
+                  }}
+                />
+                <span
+                  style={{
+                    fontSize: speakerRoleSize,
+                    fontWeight: 600,
+                    color: '#e2eeff',
+                  }}
+                >
+                  {speaker2.role}
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Horizontal Schedule Strip with Vertical Hairlines */}
@@ -1813,6 +1918,43 @@ function renderDiagonalTemplate({
   );
 }
 
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '').trim();
+  if (clean.length !== 6) return `rgba(238,245,255,${alpha})`;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) {
+    return `rgba(238,245,255,${alpha})`;
+  }
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+interface CustomZoneStyle {
+  topIsDark: boolean;
+  bottomIsDark: boolean;
+  topBgHex: string;
+  bottomBgHex: string;
+  topHasContent: boolean;
+  bottomHasContent: boolean;
+}
+
+function buildCustomTopCoverSvg(_topBgHex: string, midBgHex: string): string {
+  return `
+<svg width="1080" height="1350" viewBox="0 0 1080 1350" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="customTopCover" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="${midBgHex}" stop-opacity="1" />
+      <stop offset="76%" stop-color="${midBgHex}" stop-opacity="1" />
+      <stop offset="90%" stop-color="${midBgHex}" stop-opacity="0.88" />
+      <stop offset="100%" stop-color="${midBgHex}" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="1080" height="370" fill="url(#customTopCover)" />
+</svg>
+`;
+}
+
 function renderCustomTemplate(
   {
     bgDataUrl,
@@ -1820,13 +1962,19 @@ function renderCustomTemplate(
     titleText,
     subtitleText,
     speaker,
+    speaker2,
     benefits,
     requirements,
     meta,
   }: PosterRenderData,
-  topIsDark: boolean,
-  bottomIsDark: boolean
+  zone: CustomZoneStyle
 ) {
+  const {
+    topIsDark,
+    bottomIsDark,
+    bottomBgHex,
+    bottomHasContent,
+  } = zone;
   const titleFontSize =
     titleText.length > 30 ? '46px' : titleText.length > 20 ? '56px' : '70px';
   const subtitleFontSize = subtitleText.length > 48 ? '21px' : '25px';
@@ -1839,7 +1987,7 @@ function renderCustomTemplate(
   const organizerText = (meta.penyelenggara || '').trim();
 
   const topTextColor = topIsDark ? '#ffffff' : '#0b2550';
-  const topPillBg = topIsDark ? 'rgba(9, 20, 44, 0.56)' : 'rgba(255, 255, 255, 0.78)';
+  const topPillBg = topIsDark ? 'rgba(9, 20, 44, 0.56)' : 'rgba(255, 255, 255, 0.82)';
   const topPillBorder = topIsDark
     ? '1.5px solid rgba(255, 255, 255, 0.28)'
     : '1.5px solid rgba(11, 41, 89, 0.22)';
@@ -1853,9 +2001,12 @@ function renderCustomTemplate(
   const bottomDividerColor = bottomIsDark
     ? 'rgba(255, 255, 255, 0.24)'
     : 'rgba(11, 41, 89, 0.2)';
-  const bottomScrim = bottomIsDark
-    ? 'linear-gradient(180deg, rgba(8,18,40,0) 0%, rgba(8,18,40,0.68) 22%, rgba(8,18,40,0.86) 44%, rgba(8,18,40,0.92) 100%)'
-    : 'linear-gradient(180deg, rgba(244,248,255,0) 0%, rgba(244,248,255,0.76) 22%, rgba(244,248,255,0.9) 44%, rgba(242,247,255,0.95) 100%)';
+
+  const bottomScrim = bottomHasContent
+    ? `linear-gradient(180deg, ${hexToRgba(bottomBgHex, 0)} 0%, ${hexToRgba(bottomBgHex, 0.96)} 14%, ${hexToRgba(bottomBgHex, 1)} 22%, ${hexToRgba(bottomBgHex, 1)} 100%)`
+    : bottomIsDark
+    ? `linear-gradient(180deg, ${hexToRgba(bottomBgHex, 0)} 0%, ${hexToRgba(bottomBgHex, 0.68)} 22%, ${hexToRgba(bottomBgHex, 0.86)} 44%, ${hexToRgba(bottomBgHex, 0.92)} 100%)`
+    : `linear-gradient(180deg, ${hexToRgba(bottomBgHex, 0)} 0%, ${hexToRgba(bottomBgHex, 0.76)} 22%, ${hexToRgba(bottomBgHex, 0.9)} 44%, ${hexToRgba(bottomBgHex, 0.95)} 100%)`;
 
   return (
     <div
@@ -1865,7 +2016,7 @@ function renderCustomTemplate(
         display: 'flex',
         flexDirection: 'column',
         position: 'relative',
-        backgroundColor: bottomIsDark ? '#0b1830' : '#eef5ff',
+        backgroundColor: bottomBgHex,
         fontFamily: '"Plus Jakarta Sans"',
         overflow: 'hidden',
       }}
@@ -1885,14 +2036,14 @@ function renderCustomTemplate(
         }}
       />
 
-      {/* Translucent lower readability mist preserving template color & artwork */}
+      {/* Lower readability mist / clean opaque cover so old bottom cards never overlap */}
       <div
         style={{
           position: 'absolute',
           left: 0,
           bottom: 0,
           width: '1080px',
-          height: '465px',
+          height: bottomHasContent ? '568px' : '465px',
           display: 'flex',
           background: bottomScrim,
         }}
@@ -1985,69 +2136,75 @@ function renderCustomTemplate(
       {/* Open Portrait Stage showing the user's template background */}
       <div style={{ flex: 1, display: 'flex' }} />
 
-      {/* Speaker Nameplate */}
+      {/* Speaker Nameplate(s) */}
       <div
         style={{
           position: 'relative',
           display: 'flex',
           justifyContent: 'center',
+          gap: '22px',
+          paddingLeft: '48px',
+          paddingRight: '48px',
           width: '100%',
           marginBottom: '26px',
         }}
       >
-        <div
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            background: bottomIsDark
-              ? 'linear-gradient(180deg, rgba(255,255,255,0.96) 0%, rgba(238,245,255,0.96) 100%)'
-              : 'linear-gradient(180deg, #265ec0 0%, #1b4a9c 100%)',
-            borderRadius: '999px',
-            padding: '11px 50px',
-            minWidth: '220px',
-            boxShadow: '0 10px 26px rgba(10, 28, 66, 0.28)',
-          }}
-        >
-          <span
-            style={{
-              fontSize: '26px',
-              fontWeight: 800,
-              color: bottomIsDark ? '#0b2550' : '#ffffff',
-              letterSpacing: '-0.015em',
-              lineHeight: 1.15,
-            }}
-          >
-            {speaker.name}
-          </span>
+        {(speaker2 ? [speaker, speaker2] : [speaker]).map((spk, idx) => (
           <div
+            key={idx}
             style={{
               display: 'flex',
+              flexDirection: 'column',
               alignItems: 'center',
-              gap: '7px',
-              marginTop: '3px',
+              background: bottomIsDark
+                ? 'linear-gradient(180deg, rgba(255,255,255,0.96) 0%, rgba(238,245,255,0.96) 100%)'
+                : 'linear-gradient(180deg, #265ec0 0%, #1b4a9c 100%)',
+              borderRadius: '999px',
+              padding: speaker2 ? '10px 34px' : '11px 50px',
+              minWidth: speaker2 ? '240px' : '220px',
+              boxShadow: '0 10px 26px rgba(10, 28, 66, 0.28)',
             }}
           >
-            <div
-              style={{
-                width: '6px',
-                height: '6px',
-                borderRadius: '999px',
-                backgroundColor: bottomIsDark ? '#eab308' : '#dbeafe',
-                display: 'flex',
-              }}
-            />
             <span
               style={{
-                fontSize: '16px',
-                fontWeight: 600,
-                color: bottomIsDark ? '#1d4ed8' : '#dbeafe',
+                fontSize: speaker2 ? '22px' : '26px',
+                fontWeight: 800,
+                color: bottomIsDark ? '#0b2550' : '#ffffff',
+                letterSpacing: '-0.015em',
+                lineHeight: 1.15,
               }}
             >
-              {speaker.role}
+              {spk.name}
             </span>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '7px',
+                marginTop: '3px',
+              }}
+            >
+              <div
+                style={{
+                  width: '6px',
+                  height: '6px',
+                  borderRadius: '999px',
+                  backgroundColor: bottomIsDark ? '#eab308' : '#dbeafe',
+                  display: 'flex',
+                }}
+              />
+              <span
+                style={{
+                  fontSize: speaker2 ? '14px' : '16px',
+                  fontWeight: 600,
+                  color: bottomIsDark ? '#1d4ed8' : '#dbeafe',
+                }}
+              >
+                {spk.role}
+              </span>
+            </div>
           </div>
-        </div>
+        ))}
       </div>
 
       {/* Horizontal Schedule Strip */}
@@ -2326,9 +2483,11 @@ export async function renderPosterOverlay({
     templateOverride
   );
   const hideSpeaker = (meta.foto_narasumber || '').trim() === 'none';
+  const isTwoSpeakers = meta.jumlah_narasumber === 2;
 
-  const [speakerRaw, fonts] = await Promise.all([
+  const [speakerRaw, speaker2Raw, fonts] = await Promise.all([
     hideSpeaker ? Promise.resolve(null) : loadSpeakerBuffer(meta.foto_narasumber),
+    isTwoSpeakers ? loadOptionalSpeakerBuffer(meta.foto_narasumber_2) : Promise.resolve(null),
     loadPosterFonts(),
   ]);
 
@@ -2337,8 +2496,54 @@ export async function renderPosterOverlay({
     .resize(1080, 1350, { fit: 'cover', position: 'center' });
 
   const compositeLayers: OverlayOptions[] = [];
+  let customZone: CustomZoneStyle | null = null;
 
-  if (!customTemplate) {
+  if (customTemplate) {
+    if (
+      customTemplate.top_bg_hex &&
+      customTemplate.bottom_bg_hex &&
+      customTemplate.top_has_content !== undefined &&
+      customTemplate.bottom_has_content !== undefined
+    ) {
+      customZone = {
+        topIsDark: Boolean(customTemplate.top_is_dark),
+        bottomIsDark: Boolean(customTemplate.bottom_is_dark),
+        topBgHex: customTemplate.top_bg_hex,
+        bottomBgHex: customTemplate.bottom_bg_hex,
+        topHasContent: Boolean(customTemplate.top_has_content),
+        bottomHasContent: Boolean(customTemplate.bottom_has_content),
+      };
+    } else {
+      const normalizedBg = await sharp(backgroundBuffer)
+        .rotate()
+        .resize(1080, 1350, { fit: 'cover', position: 'center' })
+        .png()
+        .toBuffer();
+      const [topZone, bottomZone] = await Promise.all([
+        analyzeTemplateZone(normalizedBg, 0, 300),
+        analyzeTemplateZone(normalizedBg, 880, 470),
+      ]);
+      customZone = {
+        topIsDark: topZone.isDark,
+        bottomIsDark: bottomZone.isDark,
+        topBgHex: topZone.bgHex,
+        bottomBgHex: bottomZone.bgHex,
+        topHasContent: topZone.hasContent,
+        bottomHasContent: bottomZone.hasContent,
+      };
+    }
+    // Composite clean top cover BEFORE speaker so speaker's head/hair always stays sharp in front
+    if (customZone.topHasContent) {
+      const topCoverPng = await sharp(
+        Buffer.from(
+          buildCustomTopCoverSvg(customZone.topBgHex, customZone.bottomBgHex)
+        )
+      )
+        .png()
+        .toBuffer();
+      compositeLayers.push({ input: topCoverPng, top: 0, left: 0 });
+    }
+  } else {
     const builtinTpl = activeTemplate as BuiltinPosterTemplate;
     const overlaySvg = isPhotoBackdrop
       ? buildPhotoBackdropWashSvg(builtinTpl)
@@ -2351,11 +2556,28 @@ export async function renderPosterOverlay({
     compositeLayers.push({ input: studioOverlayPng, top: 0, left: 0 });
   }
 
-  if (speakerRaw) {
-    const fadeBottom = activeTemplate !== 'diagonal';
+  const fadeBottom = activeTemplate !== 'diagonal';
+  const speakerBottom = activeTemplate === 'diagonal' ? 980 : 988;
+
+  if (speakerRaw && speaker2Raw) {
+    const [spk1, spk2] = await Promise.all([
+      buildSpeakerAndShadow(speakerRaw, fadeBottom, 435, 685),
+      buildSpeakerAndShadow(speaker2Raw, fadeBottom, 435, 685),
+    ]);
+    const top1 = Math.max(245, speakerBottom - spk1.height);
+    const left1 = Math.max(12, Math.round(305 - spk1.width / 2));
+    const top2 = Math.max(245, speakerBottom - spk2.height);
+    const left2 = Math.min(1080 - spk2.width - 12, Math.round(775 - spk2.width / 2));
+    compositeLayers.push(
+      { input: spk1.shadowPng, top: top1 - 36 + 14, left: left1 - 36 + 6 },
+      { input: spk1.speakerPng, top: top1, left: left1 },
+      { input: spk2.shadowPng, top: top2 - 36 + 14, left: left2 - 36 + 6 },
+      { input: spk2.speakerPng, top: top2, left: left2 }
+    );
+  } else if (speakerRaw || speaker2Raw) {
+    const singleRaw = (speakerRaw || speaker2Raw)!;
     const { speakerPng, shadowPng, width: spkW, height: spkH } =
-      await buildSpeakerAndShadow(speakerRaw, fadeBottom);
-    const speakerBottom = activeTemplate === 'diagonal' ? 980 : 988;
+      await buildSpeakerAndShadow(singleRaw, fadeBottom);
     const speakerTop = Math.max(230, speakerBottom - spkH);
     const speakerLeft = Math.round((1080 - spkW) / 2);
     compositeLayers.push(
@@ -2388,45 +2610,19 @@ export async function renderPosterOverlay({
     titleText: (meta.judul_acara || DEFAULT_POSTER_META.judul_acara).toUpperCase(),
     subtitleText: meta.subjudul || DEFAULT_POSTER_META.subjudul,
     speaker: parseSpeaker(meta.narasumber_1),
+    speaker2: isTwoSpeakers ? parseOptionalSpeaker(meta.narasumber_2) : null,
     benefits: parseList(meta.benefit, 4),
     requirements: parseList(meta.syarat, 3),
     meta,
   };
 
-  let jsx;
-  if (customTemplate) {
-    let topIsDark = Boolean(customTemplate.top_is_dark);
-    let bottomIsDark = Boolean(customTemplate.bottom_is_dark);
-    if (customTemplate.top_is_dark === undefined || customTemplate.bottom_is_dark === undefined) {
-      const normalizedBg = await sharp(backgroundBuffer)
-        .rotate()
-        .resize(1080, 1350, { fit: 'cover', position: 'center' })
-        .png()
-        .toBuffer();
-      const [topStats, bottomStats] = await Promise.all([
-        sharp(normalizedBg).extract({ left: 0, top: 0, width: 1080, height: 300 }).stats(),
-        sharp(normalizedBg).extract({ left: 0, top: 920, width: 1080, height: 430 }).stats(),
-      ]);
-      const topLum =
-        0.299 * (topStats.channels[0]?.mean ?? 220) +
-        0.587 * (topStats.channels[1]?.mean ?? 225) +
-        0.114 * (topStats.channels[2]?.mean ?? 235);
-      const bottomLum =
-        0.299 * (bottomStats.channels[0]?.mean ?? 220) +
-        0.587 * (bottomStats.channels[1]?.mean ?? 225) +
-        0.114 * (bottomStats.channels[2]?.mean ?? 235);
-      topIsDark = topLum < 138;
-      bottomIsDark = bottomLum < 138;
-    }
-    jsx = renderCustomTemplate(renderData, topIsDark, bottomIsDark);
-  } else {
-    jsx =
-      activeTemplate === 'minimal'
-        ? renderMinimalTemplate(renderData)
-        : activeTemplate === 'diagonal'
-        ? renderDiagonalTemplate(renderData)
-        : renderClassicTemplate(renderData);
-  }
+  const jsx = customZone
+    ? renderCustomTemplate(renderData, customZone)
+    : activeTemplate === 'minimal'
+    ? renderMinimalTemplate(renderData)
+    : activeTemplate === 'diagonal'
+    ? renderDiagonalTemplate(renderData)
+    : renderClassicTemplate(renderData);
 
   const response = new ImageResponse(jsx, {
     width: 1080,

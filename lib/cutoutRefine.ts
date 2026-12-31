@@ -486,20 +486,285 @@ export interface ProcessedTemplateResult {
   personRemoved: boolean;
   topIsDark: boolean;
   bottomIsDark: boolean;
+  topBgHex: string;
+  bottomBgHex: string;
+  topHasContent: boolean;
+  bottomHasContent: boolean;
 }
 
-async function measureRegionLuminance(
+export interface TemplateZoneAnalysis {
+  bgHex: string;
+  isDark: boolean;
+  hasContent: boolean;
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  return (
+    '#' +
+    [clamp(r), clamp(g), clamp(b)]
+      .map((n) => n.toString(16).padStart(2, '0'))
+      .join('')
+  );
+}
+
+/**
+ * Analyzes a horizontal zone (top header or bottom info) of a 1080x1350 template:
+ * - Samples the clean outer margins to find the true background color (ignoring center text)
+ * - Measures high-frequency edge density in the center to detect existing text/logos/cards
+ */
+export async function analyzeTemplateZone(
   imageBuffer: Buffer,
   top: number,
   height: number
-): Promise<number> {
-  const stats = await sharp(imageBuffer)
+): Promise<TemplateZoneAnalysis> {
+  const { data, info } = await sharp(imageBuffer)
     .extract({ left: 0, top, width: 1080, height })
-    .stats();
-  const r = stats.channels[0]?.mean ?? 220;
-  const g = stats.channels[1]?.mean ?? 225;
-  const b = stats.channels[2]?.mean ?? 235;
-  return 0.299 * r + 0.587 * g + 0.114 * b;
+    .resize(270, Math.max(32, Math.round(height / 4)), { fit: 'fill' })
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  const w = info.width;
+  const h = info.height;
+
+  // Sample clean left & right margin bands (x: 4..26 and w-26..w-4) for true background color
+  const rVals: number[] = [];
+  const gVals: number[] = [];
+  const bVals: number[] = [];
+  for (let y = 4; y < h - 4; y += 2) {
+    for (let x = 4; x < 26; x += 2) {
+      const idx = (y * w + x) * 3;
+      rVals.push(data[idx]);
+      gVals.push(data[idx + 1]);
+      bVals.push(data[idx + 2]);
+    }
+    for (let x = w - 26; x < w - 4; x += 2) {
+      const idx = (y * w + x) * 3;
+      rVals.push(data[idx]);
+      gVals.push(data[idx + 1]);
+      bVals.push(data[idx + 2]);
+    }
+  }
+
+  rVals.sort((a, b) => a - b);
+  gVals.sort((a, b) => a - b);
+  bVals.sort((a, b) => a - b);
+  const mid = Math.floor(rVals.length / 2);
+  const medR = rVals[mid] ?? 238;
+  const medG = gVals[mid] ?? 245;
+  const medB = bVals[mid] ?? 255;
+
+  const lum = 0.299 * medR + 0.587 * medG + 0.114 * medB;
+  const isDark = lum < 138;
+  const bgHex = rgbToHex(medR, medG, medB);
+
+  // Measure high-frequency edge contrast in the central content area (x: 10%..90%)
+  const x0 = Math.round(w * 0.1);
+  const x1 = Math.round(w * 0.9);
+  const y0 = Math.round(h * 0.08);
+  const y1 = Math.round(h * 0.92);
+  let strongEdgePixels = 0;
+  let sampleCount = 0;
+
+  for (let y = y0; y < y1 - 1; y++) {
+    for (let x = x0; x < x1 - 1; x++) {
+      const idx = (y * w + x) * 3;
+      const rIdx = (y * w + (x + 1)) * 3;
+      const bIdx = ((y + 1) * w + x) * 3;
+      const gx =
+        Math.abs(data[idx] - data[rIdx]) +
+        Math.abs(data[idx + 1] - data[rIdx + 1]) +
+        Math.abs(data[idx + 2] - data[rIdx + 2]);
+      const gy =
+        Math.abs(data[idx] - data[bIdx]) +
+        Math.abs(data[idx + 1] - data[bIdx + 1]) +
+        Math.abs(data[idx + 2] - data[bIdx + 2]);
+      // Count crisp high-contrast edges typical of text, logos, QR codes, and cards
+      if (gx + gy > 68) {
+        strongEdgePixels++;
+      }
+      sampleCount++;
+    }
+  }
+
+  const edgeDensity = sampleCount > 0 ? strongEdgePixels / sampleCount : 0;
+  const hasContent = edgeDensity >= 0.032;
+
+  return { bgHex, isDark, hasContent };
+}
+
+/**
+ * Cleanly removes a detected person silhouette from a poster template using
+ * horizontal mirrored texture synthesis from the clean left & right margins of each row.
+ * Unlike multi-scale blur pyramids, this NEVER bleeds colors from top titles or bottom
+ * schedule cards into the center portrait area and preserves crisp background texture.
+ */
+async function removePersonFromTemplateClean(
+  originalBuffer: Buffer,
+  maskPng: Buffer
+): Promise<Buffer> {
+  const baseOrig = await sharp(originalBuffer)
+    .rotate()
+    .resize({ width: 1200, height: 1600, fit: 'inside', withoutEnlargement: true })
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  const { width, height } = baseOrig.info;
+  const orig = baseOrig.data;
+
+  const maskRaw = await sharp(maskPng)
+    .rotate()
+    .resize(width, height, { fit: 'fill' })
+    .ensureAlpha()
+    .raw()
+    .toBuffer();
+
+  const total = width * height;
+  const rawMask = new Uint8Array(total);
+  for (let i = 0; i < total; i++) {
+    if (maskRaw[i * 4 + 3] >= 24) rawMask[i] = 1;
+  }
+
+  // Tight separable dilation (~1.2% width, ~1.0% height) so hair fringes are gone without eating cards
+  const padX = Math.max(8, Math.round(width * 0.012));
+  const padY = Math.max(6, Math.round(height * 0.01));
+  const dilH = new Uint8Array(total);
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    let last = -99999;
+    for (let x = 0; x < width; x++) {
+      if (rawMask[row + x]) last = x;
+      if (x - last <= padX) dilH[row + x] = 1;
+    }
+    last = 99999;
+    for (let x = width - 1; x >= 0; x--) {
+      if (rawMask[row + x]) last = x;
+      if (last - x <= padX) dilH[row + x] = 1;
+    }
+  }
+
+  const hole = new Uint8Array(total);
+  for (let x = 0; x < width; x++) {
+    let last = -99999;
+    for (let y = 0; y < height; y++) {
+      if (dilH[y * width + x]) last = y;
+      if (y - last <= padY) hole[y * width + x] = 1;
+    }
+    last = 99999;
+    for (let y = height - 1; y >= 0; y--) {
+      if (dilH[y * width + x]) last = y;
+      if (last - y <= padY) hole[y * width + x] = 1;
+    }
+  }
+
+  const out = Buffer.from(orig);
+
+  // Fill each horizontal span inside the hole by smoothly cross-fading mirrored clean texture
+  // from the immediate left and right unmasked background of the SAME row
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    let x = 0;
+    while (x < width) {
+      if (!hole[row + x]) {
+        x++;
+        continue;
+      }
+      const start = x;
+      while (x < width && hole[row + x]) x++;
+      const end = x - 1;
+      const spanLen = end - start + 1;
+
+      const leftAnchor = start - 1;
+      const rightAnchor = end + 1;
+      const hasLeft = leftAnchor >= 8;
+      const hasRight = rightAnchor <= width - 9;
+
+      // Available clean horizontal patch width on each side
+      let leftAvail = 0;
+      if (hasLeft) {
+        let lx = leftAnchor;
+        while (lx >= 0 && !hole[row + lx] && leftAvail < 180) {
+          leftAvail++;
+          lx--;
+        }
+      }
+      let rightAvail = 0;
+      if (hasRight) {
+        let rx = rightAnchor;
+        while (rx < width && !hole[row + rx] && rightAvail < 180) {
+          rightAvail++;
+          rx++;
+        }
+      }
+
+      for (let i = 0; i < spanLen; i++) {
+        const px = start + i;
+        const t = spanLen > 1 ? i / (spanLen - 1) : 0.5;
+        // Smooth cosine blend weight (0 at left edge -> 1 at right edge)
+        const wRight = 0.5 - 0.5 * Math.cos(Math.PI * t);
+
+        // Mirror clean texture into the hole so waves/gradients stay crisp without stretching streaks
+        const lOffset = leftAvail > 1 ? (i % (leftAvail * 2)) : 0;
+        const lMirror = lOffset < leftAvail ? lOffset : leftAvail * 2 - 1 - lOffset;
+        const srcL = Math.max(0, leftAnchor - lMirror);
+
+        const distR = spanLen - 1 - i;
+        const rOffset = rightAvail > 1 ? (distR % (rightAvail * 2)) : 0;
+        const rMirror = rOffset < rightAvail ? rOffset : rightAvail * 2 - 1 - rOffset;
+        const srcR = Math.min(width - 1, rightAnchor + rMirror);
+
+        const dstIdx = (row + px) * 3;
+        if (hasLeft && hasRight) {
+          const lIdx = (row + srcL) * 3;
+          const rIdx = (row + srcR) * 3;
+          out[dstIdx] = Math.round(orig[lIdx] * (1 - wRight) + orig[rIdx] * wRight);
+          out[dstIdx + 1] = Math.round(orig[lIdx + 1] * (1 - wRight) + orig[rIdx + 1] * wRight);
+          out[dstIdx + 2] = Math.round(orig[lIdx + 2] * (1 - wRight) + orig[rIdx + 2] * wRight);
+        } else if (hasLeft) {
+          const lIdx = (row + srcL) * 3;
+          out[dstIdx] = orig[lIdx];
+          out[dstIdx + 1] = orig[lIdx + 1];
+          out[dstIdx + 2] = orig[lIdx + 2];
+        } else if (hasRight) {
+          const rIdx = (row + srcR) * 3;
+          out[dstIdx] = orig[rIdx];
+          out[dstIdx + 1] = orig[rIdx + 1];
+          out[dstIdx + 2] = orig[rIdx + 2];
+        }
+      }
+    }
+  }
+
+  // Softly smooth ONLY a narrow 4px seam right along the filled region so edges merge invisibly
+  // while keeping the wavy background texture sharp
+  const maskGray = Buffer.alloc(total);
+  for (let i = 0; i < total; i++) maskGray[i] = hole[i] ? 255 : 0;
+
+  const [mildSmooth, featheredMask] = await Promise.all([
+    sharp(out, { raw: { width, height, channels: 3 } })
+      .blur(2.4)
+      .raw()
+      .toBuffer(),
+    sharp(maskGray, { raw: { width, height, channels: 1 } })
+      .toColourspace('b-w')
+      .blur(4)
+      .raw()
+      .toBuffer(),
+  ]);
+
+  const finalRgb = Buffer.alloc(total * 3);
+  for (let i = 0; i < total; i++) {
+    const m = hole[i] ? 0.55 : Math.min(0.55, (featheredMask[i] / 255) * 0.8);
+    finalRgb[i * 3] = Math.round(out[i * 3] * (1 - m) + mildSmooth[i * 3] * m);
+    finalRgb[i * 3 + 1] = Math.round(out[i * 3 + 1] * (1 - m) + mildSmooth[i * 3 + 1] * m);
+    finalRgb[i * 3 + 2] = Math.round(out[i * 3 + 2] * (1 - m) + mildSmooth[i * 3 + 2] * m);
+  }
+
+  return sharp(finalRgb, { raw: { width, height, channels: 3 } })
+    .jpeg({ quality: 92, mozjpeg: true })
+    .toBuffer();
 }
 
 /**
@@ -589,16 +854,16 @@ async function extractPersonOnlyMask(
     const compW = (c.maxX - c.minX + 1) / width;
     const compH = (c.maxY - c.minY + 1) / height;
 
-    // Ignore tiny specks/badges (<2% area) and full-width structural graphics (>84% width)
-    if (compRatio < 0.02 || compRatio > 0.56) continue;
-    if (compW > 0.84 || compH < 0.14) continue;
+    // Ignore tiny specks/badges (<2% area) and full-width structural graphics (>88% width)
+    if (compRatio < 0.02 || compRatio > 0.64) continue;
+    if (compW > 0.88 || compH < 0.14) continue;
 
     keepLabels.add(lbl);
     keptPixels += c.size;
   }
 
   const keptRatio = keptPixels / total;
-  if (keepLabels.size === 0 || keptRatio < 0.025 || keptRatio > 0.56) {
+  if (keepLabels.size === 0 || keptRatio < 0.025 || keptRatio > 0.64) {
     return null;
   }
 
@@ -647,7 +912,7 @@ export async function processUploadedTemplate(
     try {
       const personMask = await extractPersonOnlyMask(cutoutBuffer);
       if (personMask) {
-        workingBuf = await removeSubjectFromBackdrop(oriented, personMask.maskPng);
+        workingBuf = await removePersonFromTemplateClean(oriented, personMask.maskPng);
         personRemoved = true;
       }
     } catch {
@@ -688,13 +953,13 @@ export async function processUploadedTemplate(
       .toBuffer();
   }
 
-  const [thumbBuffer, topLum, bottomLum] = await Promise.all([
+  const [thumbBuffer, topZone, bottomZone] = await Promise.all([
     sharp(fullBuffer)
       .resize(400, 500, { fit: 'cover', kernel: 'lanczos3' })
       .jpeg({ quality: 86, mozjpeg: true })
       .toBuffer(),
-    measureRegionLuminance(fullBuffer, 0, 300),
-    measureRegionLuminance(fullBuffer, 920, 430),
+    analyzeTemplateZone(fullBuffer, 0, 300),
+    analyzeTemplateZone(fullBuffer, 880, 470),
   ]);
 
   return {
@@ -704,7 +969,11 @@ export async function processUploadedTemplate(
     isExact4x5,
     originalSize,
     personRemoved,
-    topIsDark: topLum < 138,
-    bottomIsDark: bottomLum < 138,
+    topIsDark: topZone.isDark,
+    bottomIsDark: bottomZone.isDark,
+    topBgHex: topZone.bgHex,
+    bottomBgHex: bottomZone.bgHex,
+    topHasContent: topZone.hasContent,
+    bottomHasContent: bottomZone.hasContent,
   };
 }
