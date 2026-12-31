@@ -69,7 +69,7 @@ function parseSpeaker(raw: string): { name: string; role: string } {
       : raw;
   const parts = normalized.split('|').map((s) => s.trim());
   return {
-    name: parts[0] || 'Aldi Dwi Ryanto',
+    name: parts[0] || 'Nama Narasumber',
     role: parts[1] || 'Pemateri Pelatihan',
   };
 }
@@ -94,22 +94,20 @@ function parseList(raw: string, maxItems: number): string[] {
     .slice(0, maxItems);
 }
 
-async function loadSpeakerBuffer(customUrl?: string): Promise<Buffer> {
+async function loadSpeakerBuffer(customUrl?: string): Promise<Buffer | null> {
   const trimmedUrl = (customUrl || '').trim();
-  if (trimmedUrl.startsWith('http://') || trimmedUrl.startsWith('https://')) {
-    try {
-      const res = await fetch(trimmedUrl);
-      if (res.ok) {
-        const buf = Buffer.from(await res.arrayBuffer());
-        if (buf.length > 0) return buf;
-      }
-    } catch {
-      // Fall back to bundled default speaker portrait
+  if (!trimmedUrl || trimmedUrl === 'none') return null;
+  if (!trimmedUrl.startsWith('http://') && !trimmedUrl.startsWith('https://')) return null;
+  try {
+    const res = await fetch(trimmedUrl);
+    if (res.ok) {
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length > 0) return buf;
     }
+  } catch {
+    // Ignore fetch error and render poster without default personal portrait
   }
-
-  const localPath = path.join(process.cwd(), 'public', 'speaker-default.png');
-  return fs.readFile(localPath);
+  return null;
 }
 
 async function loadOptionalSpeakerBuffer(customUrl?: string): Promise<Buffer | null> {
