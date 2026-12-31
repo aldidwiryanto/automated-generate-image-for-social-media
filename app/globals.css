@@ -182,7 +182,7 @@ body {
 }
 
 html.theme-transitioning,
-html.theme-transitioning * {
+html.theme-transitioning *:not(.theme-icon-swap) {
   transition: none !important;
 }
 
