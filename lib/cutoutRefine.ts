@@ -476,3 +476,235 @@ export async function removeSubjectFromBackdrop(
     .jpeg({ quality: 92, mozjpeg: true })
     .toBuffer();
 }
+
+export interface ProcessedTemplateResult {
+  fullBuffer: Buffer;
+  thumbBuffer: Buffer;
+  fitMode: 'exact' | 'contain';
+  isExact4x5: boolean;
+  originalSize: string;
+  personRemoved: boolean;
+  topIsDark: boolean;
+  bottomIsDark: boolean;
+}
+
+async function measureRegionLuminance(
+  imageBuffer: Buffer,
+  top: number,
+  height: number
+): Promise<number> {
+  const stats = await sharp(imageBuffer)
+    .extract({ left: 0, top, width: 1080, height })
+    .stats();
+  const r = stats.channels[0]?.mean ?? 220;
+  const g = stats.channels[1]?.mean ?? 225;
+  const b = stats.channels[2]?.mean ?? 235;
+  return 0.299 * r + 0.587 * g + 0.114 * b;
+}
+
+/**
+ * Filters a full-frame AI foreground cutout mask to isolate ONLY portrait-like
+ * person components (ignoring wide banners, full-width cards, and tiny logo specks).
+ * Returns a clean PNG mask buffer if a plausible person was detected, or null otherwise.
+ */
+async function extractPersonOnlyMask(
+  cutoutBuffer: Buffer
+): Promise<{ maskPng: Buffer; ratio: number } | null> {
+  const meta = await sharp(cutoutBuffer).metadata();
+  if (!meta.hasAlpha) return null;
+
+  const { data, info } = await sharp(cutoutBuffer)
+    .rotate()
+    .resize({ width: 900, height: 1200, fit: 'inside', withoutEnlargement: true })
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  const { width, height } = info;
+  const total = width * height;
+  if (total === 0) return null;
+
+  const labels = new Int32Array(total);
+  const queue = new Int32Array(total);
+  const compStats: Array<{
+    size: number;
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+  }> = [{ size: 0, minX: 0, maxX: 0, minY: 0, maxY: 0 }];
+  let nextLabel = 0;
+
+  for (let i = 0; i < total; i++) {
+    if (labels[i] !== 0 || data[i * 4 + 3] < 36) continue;
+    nextLabel++;
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = i;
+    labels[i] = nextLabel;
+
+    let size = 0;
+    let minX = width;
+    let maxX = 0;
+    let minY = height;
+    let maxY = 0;
+
+    while (head < tail) {
+      const idx = queue[head++];
+      size++;
+      const x = idx % width;
+      const y = (idx - x) / width;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+
+      if (x > 0 && labels[idx - 1] === 0 && data[(idx - 1) * 4 + 3] >= 36) {
+        labels[idx - 1] = nextLabel;
+        queue[tail++] = idx - 1;
+      }
+      if (x + 1 < width && labels[idx + 1] === 0 && data[(idx + 1) * 4 + 3] >= 36) {
+        labels[idx + 1] = nextLabel;
+        queue[tail++] = idx + 1;
+      }
+      if (y > 0 && labels[idx - width] === 0 && data[(idx - width) * 4 + 3] >= 36) {
+        labels[idx - width] = nextLabel;
+        queue[tail++] = idx - width;
+      }
+      if (y + 1 < height && labels[idx + width] === 0 && data[(idx + width) * 4 + 3] >= 36) {
+        labels[idx + width] = nextLabel;
+        queue[tail++] = idx + width;
+      }
+    }
+
+    compStats.push({ size, minX, maxX, minY, maxY });
+  }
+
+  const keepLabels = new Set<number>();
+  let keptPixels = 0;
+
+  for (let lbl = 1; lbl <= nextLabel; lbl++) {
+    const c = compStats[lbl];
+    const compRatio = c.size / total;
+    const compW = (c.maxX - c.minX + 1) / width;
+    const compH = (c.maxY - c.minY + 1) / height;
+
+    // Ignore tiny specks/badges (<2% area) and full-width structural graphics (>84% width)
+    if (compRatio < 0.02 || compRatio > 0.56) continue;
+    if (compW > 0.84 || compH < 0.14) continue;
+
+    keepLabels.add(lbl);
+    keptPixels += c.size;
+  }
+
+  const keptRatio = keptPixels / total;
+  if (keepLabels.size === 0 || keptRatio < 0.025 || keptRatio > 0.56) {
+    return null;
+  }
+
+  const filtered = Buffer.alloc(total * 4, 0);
+  for (let i = 0; i < total; i++) {
+    if (keepLabels.has(labels[i])) {
+      filtered[i * 4] = data[i * 4];
+      filtered[i * 4 + 1] = data[i * 4 + 1];
+      filtered[i * 4 + 2] = data[i * 4 + 2];
+      filtered[i * 4 + 3] = data[i * 4 + 3];
+    }
+  }
+
+  const maskPng = await sharp(filtered, { raw: { width, height, channels: 4 } })
+    .png()
+    .toBuffer();
+
+  return { maskPng, ratio: keptRatio };
+}
+
+/**
+ * Prepares a user-uploaded poster template:
+ * 1. Auto-detects if the image is 4:5 (tolerance +/-2.5%).
+ * 2. If a foreground person silhouette is detected via AI cutout, removes & inpaints
+ *    the person cleanly while leaving the rest of the template razor-sharp.
+ * 3. Fits exact 4:5 directly to 1080x1350; fits non-4:5 completely intact (Muat Utuh)
+ *    centered over a color-matched soft-blur extension so nothing gets cropped.
+ * 4. Measures top & bottom luminance for automatic light/dark text contrast.
+ */
+export async function processUploadedTemplate(
+  originalBuffer: Buffer,
+  cutoutBuffer?: Buffer | null
+): Promise<ProcessedTemplateResult> {
+  const oriented = await sharp(originalBuffer).rotate().toBuffer();
+  const meta = await sharp(oriented).metadata();
+  const origW = meta.width || 1080;
+  const origH = meta.height || 1350;
+  const origRatio = origW / origH;
+  const isExact4x5 = Math.abs(origRatio - 0.8) <= 0.025;
+  const originalSize = `${origW}x${origH}`;
+
+  let workingBuf: Buffer = oriented;
+  let personRemoved = false;
+
+  if (cutoutBuffer && cutoutBuffer.length > 0) {
+    try {
+      const personMask = await extractPersonOnlyMask(cutoutBuffer);
+      if (personMask) {
+        workingBuf = await removeSubjectFromBackdrop(oriented, personMask.maskPng);
+        personRemoved = true;
+      }
+    } catch {
+      // Fall back safely to intact original template if AI mask parsing fails
+    }
+  }
+
+  let fullBuffer: Buffer;
+  let fitMode: 'exact' | 'contain';
+
+  if (isExact4x5) {
+    fitMode = 'exact';
+    fullBuffer = await sharp(workingBuf)
+      .resize(1080, 1350, { fit: 'fill', kernel: 'lanczos3' })
+      .jpeg({ quality: 92, mozjpeg: true })
+      .toBuffer();
+  } else {
+    fitMode = 'contain';
+    const [blurredCanvas, fittedTemplate] = await Promise.all([
+      sharp(workingBuf)
+        .resize(1080, 1350, { fit: 'cover', position: 'center' })
+        .blur(28)
+        .modulate({ brightness: 0.96, saturation: 0.92 })
+        .png()
+        .toBuffer(),
+      sharp(workingBuf)
+        .resize(1080, 1350, { fit: 'inside', kernel: 'lanczos3' })
+        .png()
+        .toBuffer({ resolveWithObject: true }),
+    ]);
+
+    const left = Math.round((1080 - fittedTemplate.info.width) / 2);
+    const top = Math.round((1350 - fittedTemplate.info.height) / 2);
+
+    fullBuffer = await sharp(blurredCanvas)
+      .composite([{ input: fittedTemplate.data, left, top }])
+      .jpeg({ quality: 92, mozjpeg: true })
+      .toBuffer();
+  }
+
+  const [thumbBuffer, topLum, bottomLum] = await Promise.all([
+    sharp(fullBuffer)
+      .resize(400, 500, { fit: 'cover', kernel: 'lanczos3' })
+      .jpeg({ quality: 86, mozjpeg: true })
+      .toBuffer(),
+    measureRegionLuminance(fullBuffer, 0, 300),
+    measureRegionLuminance(fullBuffer, 920, 430),
+  ]);
+
+  return {
+    fullBuffer,
+    thumbBuffer,
+    fitMode,
+    isExact4x5,
+    originalSize,
+    personRemoved,
+    topIsDark: topLum < 138,
+    bottomIsDark: bottomLum < 138,
+  };
+}

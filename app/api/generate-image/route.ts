@@ -6,6 +6,7 @@ import {
   type PosterMeta,
   loadOriginalPhotoBackdrop,
   renderPosterOverlay,
+  resolveActivePosterTemplate,
 } from '@/lib/posterTemplate';
 import { DAILY_IMAGE_LIMIT, applyCityHashtag } from '@/lib/presets';
 import { getSupabaseAdmin, getUserFromRequest } from '@/lib/supabase';
@@ -97,10 +98,17 @@ export async function POST(request: Request) {
         )
       : Promise.resolve(buildSmartCaption({ topic, city }));
 
+    const resolvedTemplate = resolveActivePosterTemplate(posterMeta);
     const wantPhotoBg =
       posterMeta.background_mode === 'photo' && Boolean(posterMeta.foto_background_asli);
 
-    const bgPromise = wantPhotoBg
+    const bgPromise = resolvedTemplate.customTemplate
+      ? loadOriginalPhotoBackdrop(resolvedTemplate.customTemplate.image_url).then(async (buf) => {
+          if (buf) return { buffer: buf, isPhotoBackdrop: false };
+          const aiBg = await generateImage({ topic, style, city });
+          return { buffer: aiBg.buffer, isPhotoBackdrop: false };
+        })
+      : wantPhotoBg
       ? loadOriginalPhotoBackdrop(posterMeta.foto_background_asli).then(async (buf) => {
           if (buf) return { buffer: buf, isPhotoBackdrop: true };
           const aiBg = await generateImage({ topic, style, city });
@@ -116,6 +124,7 @@ export async function POST(request: Request) {
     const finalPoster = await renderPosterOverlay({
       backgroundBuffer: bgResolved.buffer,
       meta: posterMeta,
+      templateOverride: resolvedTemplate.templateId,
       isPhotoBackdrop: bgResolved.isPhotoBackdrop,
     });
 

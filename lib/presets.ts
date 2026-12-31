@@ -1,8 +1,22 @@
 export const DAILY_IMAGE_LIMIT = 10;
 
 export const POSTER_TEMPLATES = ['classic', 'minimal', 'diagonal'] as const;
-export type ConcretePosterTemplate = (typeof POSTER_TEMPLATES)[number];
+export type BuiltinPosterTemplate = (typeof POSTER_TEMPLATES)[number];
+export type ConcretePosterTemplate = BuiltinPosterTemplate | `custom:${string}`;
 export type PosterTemplateId = ConcretePosterTemplate | 'random';
+
+export interface CustomPosterTemplate {
+  id: string;
+  name: string;
+  image_url: string;
+  preview_url: string;
+  fit_mode: 'exact' | 'contain';
+  original_size?: string;
+  person_removed?: boolean;
+  top_is_dark?: boolean;
+  bottom_is_dark?: boolean;
+  created_at: string;
+}
 
 export const POSTER_RANDOM_FIELDS = [
   'label_atas',
@@ -30,6 +44,7 @@ export interface PosterMeta {
   background_mode?: 'ai' | 'photo';
   template_id?: PosterTemplateId;
   last_template_id?: ConcretePosterTemplate;
+  custom_templates?: CustomPosterTemplate[];
   default_caption?: string;
   caption_mode?: 'random' | 'manual';
   random_fields?: Partial<Record<PosterRandomField, boolean>>;

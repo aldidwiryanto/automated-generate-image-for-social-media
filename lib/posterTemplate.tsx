@@ -6,7 +6,9 @@ import {
   DEFAULT_POSTER_META,
   LEGACY_DEFAULT_SPEAKER_1,
   POSTER_TEMPLATES,
+  type BuiltinPosterTemplate,
   type ConcretePosterTemplate,
+  type CustomPosterTemplate,
   type PosterMeta,
   type PosterTemplateId,
 } from './presets';
@@ -15,7 +17,9 @@ export {
   DEFAULT_POSTER_META,
   LEGACY_DEFAULT_SPEAKER_1,
   POSTER_TEMPLATES,
+  type BuiltinPosterTemplate,
   type ConcretePosterTemplate,
+  type CustomPosterTemplate,
   type PosterMeta,
   type PosterTemplateId,
 };
@@ -330,7 +334,7 @@ export async function loadOriginalPhotoBackdrop(url?: string): Promise<Buffer | 
   }
 }
 
-function buildPhotoBackdropWashSvg(template: ConcretePosterTemplate): string {
+function buildPhotoBackdropWashSvg(template: BuiltinPosterTemplate): string {
   if (template === 'diagonal') {
     return `
 <svg width="1080" height="1350" viewBox="0 0 1080 1350" xmlns="http://www.w3.org/2000/svg">
@@ -420,21 +424,50 @@ function pickFrameVariant(): FrameVariant {
   return chosen;
 }
 
-function resolveTemplateId(
-  requested?: PosterTemplateId,
-  excludeTemplate?: ConcretePosterTemplate
-): ConcretePosterTemplate {
+export function resolveActivePosterTemplate(
+  meta: PosterMeta,
+  override?: ConcretePosterTemplate
+): {
+  templateId: ConcretePosterTemplate;
+  customTemplate: CustomPosterTemplate | null;
+} {
+  const customList = Array.isArray(meta.custom_templates) ? meta.custom_templates : [];
+  const findCustom = (id: string): CustomPosterTemplate | null => {
+    if (!id.startsWith('custom:')) return null;
+    const rawId = id.slice('custom:'.length);
+    return customList.find((t) => t.id === rawId) || null;
+  };
+
+  if (override) {
+    if (override === 'classic' || override === 'minimal' || override === 'diagonal') {
+      return { templateId: override, customTemplate: null };
+    }
+    const found = findCustom(override);
+    if (found) return { templateId: override, customTemplate: found };
+    return { templateId: 'classic', customTemplate: null };
+  }
+
+  const requested = meta.template_id;
   if (requested === 'classic' || requested === 'minimal' || requested === 'diagonal') {
-    return requested;
+    return { templateId: requested, customTemplate: null };
+  }
+  if (requested && requested.startsWith('custom:')) {
+    const found = findCustom(requested);
+    if (found) return { templateId: requested as ConcretePosterTemplate, customTemplate: found };
+    return { templateId: 'classic', customTemplate: null };
   }
   if (requested === 'random') {
-    const avoid = excludeTemplate ?? lastTemplateId;
-    const pool = avoid ? POSTER_TEMPLATES.filter((t) => t !== avoid) : POSTER_TEMPLATES;
+    const fullPool: ConcretePosterTemplate[] = [
+      ...POSTER_TEMPLATES,
+      ...customList.map((t) => `custom:${t.id}` as ConcretePosterTemplate),
+    ];
+    const avoid = meta.last_template_id ?? lastTemplateId;
+    const pool = avoid && fullPool.length > 1 ? fullPool.filter((t) => t !== avoid) : fullPool;
     const chosen = pool[Math.floor(Math.random() * pool.length)];
     lastTemplateId = chosen;
-    return chosen;
+    return { templateId: chosen, customTemplate: findCustom(chosen) };
   }
-  return 'classic';
+  return { templateId: 'classic', customTemplate: null };
 }
 
 interface PosterRenderData {
@@ -1780,6 +1813,495 @@ function renderDiagonalTemplate({
   );
 }
 
+function renderCustomTemplate(
+  {
+    bgDataUrl,
+    badgeText,
+    titleText,
+    subtitleText,
+    speaker,
+    benefits,
+    requirements,
+    meta,
+  }: PosterRenderData,
+  topIsDark: boolean,
+  bottomIsDark: boolean
+) {
+  const titleFontSize =
+    titleText.length > 30 ? '46px' : titleText.length > 20 ? '56px' : '70px';
+  const subtitleFontSize = subtitleText.length > 48 ? '21px' : '25px';
+  const scheduleCombinedLen =
+    (meta.tanggal || '').length + (meta.jam || '').length + (meta.lokasi || '').length;
+  const scheduleFontSize = scheduleCombinedLen > 54 ? '18px' : '21px';
+  const listFontSize =
+    [...benefits, ...requirements].some((item) => item.length > 34) ? '17px' : '19px';
+  const contactFontSize = (meta.kontak || '').length > 26 ? '16px' : '18px';
+  const organizerText = (meta.penyelenggara || '').trim();
+
+  const topTextColor = topIsDark ? '#ffffff' : '#0b2550';
+  const topPillBg = topIsDark ? 'rgba(9, 20, 44, 0.56)' : 'rgba(255, 255, 255, 0.78)';
+  const topPillBorder = topIsDark
+    ? '1.5px solid rgba(255, 255, 255, 0.28)'
+    : '1.5px solid rgba(11, 41, 89, 0.22)';
+  const topTitleShadow = topIsDark
+    ? '0 3px 18px rgba(0, 0, 0, 0.55)'
+    : '0 2px 14px rgba(255, 255, 255, 0.9)';
+
+  const bottomTextColor = bottomIsDark ? '#f8fbff' : '#0b2550';
+  const bottomSubTextColor = bottomIsDark ? '#e2eeff' : '#0f2544';
+  const bottomIconColor = bottomIsDark ? '#fde047' : '#0f2d5e';
+  const bottomDividerColor = bottomIsDark
+    ? 'rgba(255, 255, 255, 0.24)'
+    : 'rgba(11, 41, 89, 0.2)';
+  const bottomScrim = bottomIsDark
+    ? 'linear-gradient(180deg, rgba(8,18,40,0) 0%, rgba(8,18,40,0.68) 22%, rgba(8,18,40,0.86) 44%, rgba(8,18,40,0.92) 100%)'
+    : 'linear-gradient(180deg, rgba(244,248,255,0) 0%, rgba(244,248,255,0.76) 22%, rgba(244,248,255,0.9) 44%, rgba(242,247,255,0.95) 100%)';
+
+  return (
+    <div
+      style={{
+        width: '1080px',
+        height: '1350px',
+        display: 'flex',
+        flexDirection: 'column',
+        position: 'relative',
+        backgroundColor: bottomIsDark ? '#0b1830' : '#eef5ff',
+        fontFamily: '"Plus Jakarta Sans"',
+        overflow: 'hidden',
+      }}
+    >
+      <img
+        src={bgDataUrl}
+        alt=""
+        width={1080}
+        height={1350}
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          width: '1080px',
+          height: '1350px',
+          objectFit: 'cover',
+        }}
+      />
+
+      {/* Translucent lower readability mist preserving template color & artwork */}
+      <div
+        style={{
+          position: 'absolute',
+          left: 0,
+          bottom: 0,
+          width: '1080px',
+          height: '465px',
+          display: 'flex',
+          background: bottomScrim,
+        }}
+      />
+
+      {/* Centered Top Header */}
+      <div
+        style={{
+          position: 'relative',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          paddingTop: '28px',
+          paddingLeft: '56px',
+          paddingRight: '56px',
+          width: '100%',
+        }}
+      >
+        {badgeText && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
+              backgroundColor: topPillBg,
+              border: topPillBorder,
+              borderRadius: '999px',
+              padding: '6px 22px',
+              marginBottom: '12px',
+            }}
+          >
+            <div
+              style={{
+                width: '10px',
+                height: '10px',
+                borderRadius: '999px',
+                backgroundColor: '#eab308',
+                display: 'flex',
+              }}
+            />
+            <span
+              style={{
+                fontSize: '15px',
+                fontWeight: 800,
+                letterSpacing: '0.06em',
+                color: topTextColor,
+              }}
+            >
+              {badgeText}
+            </span>
+          </div>
+        )}
+
+        <div
+          style={{
+            display: 'flex',
+            textAlign: 'center',
+            justifyContent: 'center',
+            fontSize: titleFontSize,
+            fontWeight: 800,
+            letterSpacing: '-0.025em',
+            lineHeight: 1.06,
+            color: topTextColor,
+            textShadow: topTitleShadow,
+          }}
+        >
+          {titleText}
+        </div>
+
+        <div
+          style={{
+            display: 'flex',
+            textAlign: 'center',
+            justifyContent: 'center',
+            marginTop: '12px',
+            fontSize: subtitleFontSize,
+            fontWeight: 600,
+            lineHeight: 1.25,
+            color: topTextColor,
+            backgroundColor: topPillBg,
+            border: topPillBorder,
+            borderRadius: '999px',
+            padding: '8px 28px',
+          }}
+        >
+          {subtitleText}
+        </div>
+      </div>
+
+      {/* Open Portrait Stage showing the user's template background */}
+      <div style={{ flex: 1, display: 'flex' }} />
+
+      {/* Speaker Nameplate */}
+      <div
+        style={{
+          position: 'relative',
+          display: 'flex',
+          justifyContent: 'center',
+          width: '100%',
+          marginBottom: '26px',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            background: bottomIsDark
+              ? 'linear-gradient(180deg, rgba(255,255,255,0.96) 0%, rgba(238,245,255,0.96) 100%)'
+              : 'linear-gradient(180deg, #265ec0 0%, #1b4a9c 100%)',
+            borderRadius: '999px',
+            padding: '11px 50px',
+            minWidth: '220px',
+            boxShadow: '0 10px 26px rgba(10, 28, 66, 0.28)',
+          }}
+        >
+          <span
+            style={{
+              fontSize: '26px',
+              fontWeight: 800,
+              color: bottomIsDark ? '#0b2550' : '#ffffff',
+              letterSpacing: '-0.015em',
+              lineHeight: 1.15,
+            }}
+          >
+            {speaker.name}
+          </span>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '7px',
+              marginTop: '3px',
+            }}
+          >
+            <div
+              style={{
+                width: '6px',
+                height: '6px',
+                borderRadius: '999px',
+                backgroundColor: bottomIsDark ? '#eab308' : '#dbeafe',
+                display: 'flex',
+              }}
+            />
+            <span
+              style={{
+                fontSize: '16px',
+                fontWeight: 600,
+                color: bottomIsDark ? '#1d4ed8' : '#dbeafe',
+              }}
+            >
+              {speaker.role}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Horizontal Schedule Strip */}
+      <div
+        style={{
+          position: 'relative',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: scheduleCombinedLen > 54 ? '16px' : '22px',
+          paddingLeft: '48px',
+          paddingRight: '48px',
+          marginBottom: '18px',
+          width: '100%',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke={bottomIconColor} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+            <line x1="16" y1="2" x2="16" y2="6" />
+            <line x1="8" y1="2" x2="8" y2="6" />
+            <line x1="3" y1="10" x2="21" y2="10" />
+          </svg>
+          <span style={{ fontSize: scheduleFontSize, fontWeight: 800, color: bottomTextColor }}>
+            {meta.tanggal}
+          </span>
+        </div>
+
+        <div style={{ width: '7px', height: '7px', borderRadius: '999px', backgroundColor: bottomIconColor, display: 'flex', flexShrink: 0 }} />
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke={bottomIconColor} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="9" />
+            <polyline points="12 7 12 12 15.5 14" />
+          </svg>
+          <span style={{ fontSize: scheduleFontSize, fontWeight: 800, color: bottomTextColor }}>
+            {meta.jam}
+          </span>
+        </div>
+
+        <div style={{ width: '7px', height: '7px', borderRadius: '999px', backgroundColor: bottomIconColor, display: 'flex', flexShrink: 0 }} />
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke={bottomIconColor} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z" />
+            <circle cx="12" cy="10" r="3" />
+          </svg>
+          <span style={{ fontSize: scheduleFontSize, fontWeight: 800, color: bottomTextColor }}>
+            {meta.lokasi}
+          </span>
+        </div>
+      </div>
+
+      {/* Horizontal Hairline */}
+      <div
+        style={{
+          position: 'relative',
+          display: 'flex',
+          paddingLeft: '64px',
+          paddingRight: '64px',
+          marginBottom: '20px',
+          width: '100%',
+        }}
+      >
+        <div
+          style={{
+            width: '100%',
+            height: '1.5px',
+            backgroundColor: bottomDividerColor,
+            display: 'flex',
+          }}
+        />
+      </div>
+
+      {/* 2-Column Benefit & Info */}
+      <div
+        style={{
+          position: 'relative',
+          display: 'flex',
+          alignItems: 'stretch',
+          paddingLeft: '68px',
+          paddingRight: '68px',
+          paddingBottom: organizerText ? '14px' : '28px',
+          width: '100%',
+        }}
+      >
+        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', paddingRight: '34px' }}>
+          <div
+            style={{
+              display: 'flex',
+              alignSelf: 'flex-start',
+              backgroundColor: '#fef08a',
+              color: '#0b2550',
+              fontSize: '15px',
+              fontWeight: 800,
+              letterSpacing: '0.03em',
+              padding: '6px 16px',
+              borderRadius: '10px',
+              marginBottom: '12px',
+            }}
+          >
+            BENEFIT PESERTA
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {benefits.map((item, idx) => (
+              <div
+                key={idx}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '10px',
+                  fontSize: listFontSize,
+                  fontWeight: 600,
+                  color: bottomSubTextColor,
+                  lineHeight: 1.3,
+                }}
+              >
+                <div
+                  style={{
+                    width: '6px',
+                    height: '6px',
+                    borderRadius: '999px',
+                    backgroundColor: bottomIsDark ? '#fde047' : '#0b2550',
+                    display: 'flex',
+                    flexShrink: 0,
+                  }}
+                />
+                <span>{item}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div
+          style={{
+            width: '1.5px',
+            backgroundColor: bottomDividerColor,
+            marginTop: '4px',
+            marginBottom: '4px',
+            display: 'flex',
+          }}
+        />
+
+        <div
+          style={{
+            flex: 1.18,
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            paddingLeft: '40px',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column' }}>
+            <div
+              style={{
+                display: 'flex',
+                alignSelf: 'flex-start',
+                backgroundColor: bottomIsDark ? '#ffffff' : '#bfdbfe',
+                color: '#0b2550',
+                fontSize: '15px',
+                fontWeight: 800,
+                letterSpacing: '0.03em',
+                padding: '6px 16px',
+                borderRadius: '10px',
+                marginBottom: '12px',
+              }}
+            >
+              INFO &amp; PENDAFTARAN
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {requirements.map((item, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                    fontSize: listFontSize,
+                    fontWeight: 600,
+                    color: bottomSubTextColor,
+                    lineHeight: 1.3,
+                  }}
+                >
+                  <div
+                    style={{
+                      width: '6px',
+                      height: '6px',
+                      borderRadius: '999px',
+                      backgroundColor: bottomIsDark ? '#93c5fd' : '#0b2550',
+                      display: 'flex',
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span>{item}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+              marginTop: '14px',
+              backgroundColor: bottomIsDark
+                ? 'rgba(8, 25, 62, 0.48)'
+                : 'rgba(255, 255, 255, 0.56)',
+              border: bottomIsDark
+                ? '1.8px solid rgba(253, 224, 71, 0.72)'
+                : '1.8px solid rgba(11, 41, 89, 0.44)',
+              borderRadius: '14px',
+              padding: '9px 18px',
+            }}
+          >
+            <span
+              style={{
+                fontSize: contactFontSize,
+                fontWeight: bottomIsDark ? 800 : 600,
+                color: bottomIsDark ? '#fde047' : '#0f2544',
+              }}
+            >
+              Narahubung:
+            </span>
+            <span style={{ fontSize: contactFontSize, fontWeight: 800, color: bottomTextColor }}>
+              {meta.kontak}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Subtle Organizer Footer */}
+      {organizerText && (
+        <div
+          style={{
+            position: 'relative',
+            display: 'flex',
+            justifyContent: 'center',
+            paddingBottom: '14px',
+            width: '100%',
+            fontSize: '12px',
+            fontWeight: 600,
+            color: bottomIsDark ? 'rgba(219, 234, 254, 0.65)' : 'rgba(11, 41, 89, 0.52)',
+            letterSpacing: '0.02em',
+          }}
+        >
+          {organizerText}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export async function renderPosterOverlay({
   backgroundBuffer,
   meta,
@@ -1799,8 +2321,10 @@ export async function renderPosterOverlay({
   templateId: ConcretePosterTemplate;
 }> {
   const activeFrame = frameVariant ?? pickFrameVariant();
-  const activeTemplate =
-    templateOverride ?? resolveTemplateId(meta.template_id, meta.last_template_id);
+  const { templateId: activeTemplate, customTemplate } = resolveActivePosterTemplate(
+    meta,
+    templateOverride
+  );
   const hideSpeaker = (meta.foto_narasumber || '').trim() === 'none';
 
   const [speakerRaw, fonts] = await Promise.all([
@@ -1808,20 +2332,24 @@ export async function renderPosterOverlay({
     loadPosterFonts(),
   ]);
 
-  const overlaySvg = isPhotoBackdrop
-    ? buildPhotoBackdropWashSvg(activeTemplate)
-    : buildStudioBackdropSvg(activeFrame);
-  const studioOverlayPng = await sharp(Buffer.from(overlaySvg)).png().toBuffer();
-
   let basePipeline = sharp(backgroundBuffer)
     .rotate()
     .resize(1080, 1350, { fit: 'cover', position: 'center' });
 
-  if (isPhotoBackdrop) {
-    basePipeline = basePipeline.blur(6.5).modulate({ saturation: 0.98, brightness: 1.02 });
-  }
+  const compositeLayers: OverlayOptions[] = [];
 
-  const compositeLayers: OverlayOptions[] = [{ input: studioOverlayPng, top: 0, left: 0 }];
+  if (!customTemplate) {
+    const builtinTpl = activeTemplate as BuiltinPosterTemplate;
+    const overlaySvg = isPhotoBackdrop
+      ? buildPhotoBackdropWashSvg(builtinTpl)
+      : buildStudioBackdropSvg(activeFrame);
+    const studioOverlayPng = await sharp(Buffer.from(overlaySvg)).png().toBuffer();
+
+    if (isPhotoBackdrop) {
+      basePipeline = basePipeline.blur(6.5).modulate({ saturation: 0.98, brightness: 1.02 });
+    }
+    compositeLayers.push({ input: studioOverlayPng, top: 0, left: 0 });
+  }
 
   if (speakerRaw) {
     const fadeBottom = activeTemplate !== 'diagonal';
@@ -1865,12 +2393,40 @@ export async function renderPosterOverlay({
     meta,
   };
 
-  const jsx =
-    activeTemplate === 'minimal'
-      ? renderMinimalTemplate(renderData)
-      : activeTemplate === 'diagonal'
-      ? renderDiagonalTemplate(renderData)
-      : renderClassicTemplate(renderData);
+  let jsx;
+  if (customTemplate) {
+    let topIsDark = Boolean(customTemplate.top_is_dark);
+    let bottomIsDark = Boolean(customTemplate.bottom_is_dark);
+    if (customTemplate.top_is_dark === undefined || customTemplate.bottom_is_dark === undefined) {
+      const normalizedBg = await sharp(backgroundBuffer)
+        .rotate()
+        .resize(1080, 1350, { fit: 'cover', position: 'center' })
+        .png()
+        .toBuffer();
+      const [topStats, bottomStats] = await Promise.all([
+        sharp(normalizedBg).extract({ left: 0, top: 0, width: 1080, height: 300 }).stats(),
+        sharp(normalizedBg).extract({ left: 0, top: 920, width: 1080, height: 430 }).stats(),
+      ]);
+      const topLum =
+        0.299 * (topStats.channels[0]?.mean ?? 220) +
+        0.587 * (topStats.channels[1]?.mean ?? 225) +
+        0.114 * (topStats.channels[2]?.mean ?? 235);
+      const bottomLum =
+        0.299 * (bottomStats.channels[0]?.mean ?? 220) +
+        0.587 * (bottomStats.channels[1]?.mean ?? 225) +
+        0.114 * (bottomStats.channels[2]?.mean ?? 235);
+      topIsDark = topLum < 138;
+      bottomIsDark = bottomLum < 138;
+    }
+    jsx = renderCustomTemplate(renderData, topIsDark, bottomIsDark);
+  } else {
+    jsx =
+      activeTemplate === 'minimal'
+        ? renderMinimalTemplate(renderData)
+        : activeTemplate === 'diagonal'
+        ? renderDiagonalTemplate(renderData)
+        : renderClassicTemplate(renderData);
+  }
 
   const response = new ImageResponse(jsx, {
     width: 1080,

@@ -1,7 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { removePhotoBackgroundClient } from '@/lib/clientBackgroundRemoval';
+import {
+  prepareTemplateUploadClient,
+  removePhotoBackgroundClient,
+} from '@/lib/clientBackgroundRemoval';
 import {
   CAPTION_PRESETS,
   DAILY_IMAGE_LIMIT,
@@ -10,6 +13,7 @@ import {
   LEGACY_DEFAULT_SPEAKER_1,
   POSTER_FIELD_PRESETS,
   POSTER_RANDOM_FIELDS,
+  type CustomPosterTemplate,
   type PosterMeta,
   type PosterRandomField,
   type PosterTemplateId,
@@ -72,6 +76,8 @@ export default function HomePage() {
   const [loading, setLoading] = useState(false);
   const [uploadingSpeaker, setUploadingSpeaker] = useState(false);
   const [speakerUploadNote, setSpeakerUploadNote] = useState('');
+  const [uploadingTemplate, setUploadingTemplate] = useState(false);
+  const [templateUploadNote, setTemplateUploadNote] = useState('');
   const [spinningField, setSpinningField] = useState<PosterRandomField | null>(null);
   const configLoadedRef = useRef(false);
   const lastSavedSnapshotRef = useRef('');
@@ -483,6 +489,108 @@ export default function HomePage() {
       posterMetaRef.current = next;
       return next;
     });
+  }
+
+  function handleDeleteCustomTemplate(id: string) {
+    setPosterMeta((prev) => {
+      const remaining = (prev.custom_templates || []).filter((t) => t.id !== id);
+      const nextTemplateId: PosterTemplateId =
+        prev.template_id === `custom:${id}` ? 'classic' : prev.template_id || 'classic';
+      const next: PosterMeta = {
+        ...prev,
+        custom_templates: remaining,
+        template_id: nextTemplateId,
+      };
+      posterMetaRef.current = next;
+      return next;
+    });
+  }
+
+  async function handleUploadTemplate(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setUploadingTemplate(true);
+    setTemplateUploadNote('Membaca ukuran & rasio template...');
+    try {
+      const { originalBlob, cutoutBlob } = await prepareTemplateUploadClient(file, (label) => {
+        setTemplateUploadNote(label);
+      });
+
+      setTemplateUploadNote('Menyesuaikan ukuran 4:5 & menyimpan template...');
+      const formData = new FormData();
+      const origExt = originalBlob.type === 'image/png' ? 'png' : 'jpg';
+      const baseName = file.name.replace(/\.[^.]+$/, '');
+      formData.append('original', originalBlob, `${baseName}.${origExt}`);
+      if (cutoutBlob) {
+        formData.append('cutout', cutoutBlob, `${baseName}-mask.png`);
+      }
+      formData.append('name', baseName);
+
+      const headers: Record<string, string> = {};
+      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+
+      const res = await fetch('/api/upload-template', {
+        method: 'POST',
+        headers,
+        body: formData,
+      });
+
+      const data = await res.json().catch(() => ({
+        error: `Server mengembalikan status HTTP ${res.status}.`,
+      }));
+      if (!res.ok || !data.template) {
+        notify(data.error || 'Gagal mengunggah template poster.', 'err');
+        return;
+      }
+
+      const newTemplate = data.template as CustomPosterTemplate;
+      const latestMeta = posterMetaRef.current;
+      const existingCustom = Array.isArray(latestMeta.custom_templates)
+        ? latestMeta.custom_templates
+        : [];
+      const updatedMeta: PosterMeta = {
+        ...latestMeta,
+        custom_templates: [...existingCustom, newTemplate].slice(-12),
+        template_id: `custom:${newTemplate.id}`,
+      };
+      posterMetaRef.current = updatedMeta;
+      setPosterMeta(updatedMeta);
+
+      // Persist immediately so a quick refresh keeps the newly uploaded template
+      const savePayload = {
+        content_topic: contentTopic,
+        image_style: imageStyle,
+        gemini_api_key: geminiKey,
+        auto_post_enabled: autoGenerateEnabled,
+        schedule_hour: scheduleHour,
+        poster_meta: updatedMeta,
+      };
+      const saveSnapshot = JSON.stringify(savePayload);
+      const saveRes = await fetch('/api/config', {
+        method: 'POST',
+        headers: authHeaders(),
+        body: saveSnapshot,
+      });
+      if (saveRes.ok) {
+        lastSavedSnapshotRef.current = saveSnapshot;
+      }
+
+      const ratioMsg = data.isExact4x5
+        ? `Rasio ${data.originalSize} pas 4:5.`
+        : `Ukuran ${data.originalSize} bukan 4:5, otomatis diatur Muat Utuh tanpa memotong desain.`;
+      const personMsg = data.personRemoved
+        ? ' Foto orang lama di template sudah dibersihkan otomatis.'
+        : '';
+      notify(`Template "${newTemplate.name}" tersimpan di daftar Template Poster. ${ratioMsg}${personMsg}`, 'ok');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Gagal memproses template poster.';
+      notify(`Gagal mengunggah template: ${message}`, 'err');
+    } finally {
+      setUploadingTemplate(false);
+      setTemplateUploadNote('');
+    }
   }
 
   async function handleUploadSpeakerPhoto(e: React.ChangeEvent<HTMLInputElement>) {
@@ -1450,6 +1558,11 @@ export default function HomePage() {
                           Upload foto biasa yang masih punya latar agar background aslinya bisa dijadikan bokeh.
                         </p>
                       )}
+                      {(posterMeta.template_id || '').startsWith('custom:') && (
+                        <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                          Template kustom aktif menggunakan latar asli dari template yang diunggah.
+                        </p>
+                      )}
                     </div>
                     {uploadingSpeaker && speakerUploadNote && (
                       <p className="text-[11px] font-medium text-blue-600 dark:text-blue-400">
@@ -1460,37 +1573,63 @@ export default function HomePage() {
                 </div>
 
                 {/* Pilihan Template Poster */}
-                <div className="sm:col-span-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/80 p-3.5 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
-                      Template Poster
-                    </span>
-                    <span className="text-[11px] text-zinc-400 dark:text-zinc-500">
-                      Pilih tata letak hasil generate
-                    </span>
+                <div className="sm:col-span-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/80 p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                        Template Poster
+                      </span>
+                      <span className="text-[11px] text-zinc-400 dark:text-zinc-500">
+                        Pilih template bawaan atau unggah template sendiri
+                      </span>
+                    </div>
+                    <label
+                      className={`inline-flex items-center gap-1.5 rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 hover:bg-zinc-100 dark:hover:bg-zinc-800 active:scale-[0.98] px-2.5 py-1.5 text-[11px] font-semibold text-zinc-700 dark:text-zinc-200 transition-all ${
+                        uploadingTemplate || loading ? 'opacity-60 pointer-events-none' : 'cursor-pointer'
+                      }`}
+                    >
+                      <input
+                        type="file"
+                        accept="image/png,image/webp,image/jpeg"
+                        onChange={handleUploadTemplate}
+                        disabled={uploadingTemplate || loading}
+                        className="sr-only"
+                      />
+                      <svg className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                        <polyline points="17 8 12 3 7 8" />
+                        <line x1="12" y1="3" x2="12" y2="15" />
+                      </svg>
+                      {uploadingTemplate ? 'Memproses Template...' : 'Upload Template'}
+                    </label>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+
+                  {uploadingTemplate && templateUploadNote && (
+                    <p className="text-[11px] font-medium text-blue-600 dark:text-blue-400">
+                      {templateUploadNote}
+                    </p>
+                  )}
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     {(
                       [
                         {
                           id: 'classic' as const,
                           name: 'Kartu Biru',
                           desc: 'Kartu jadwal & info biru',
+                          thumb: '/templates/classic.jpg',
                         },
                         {
                           id: 'minimal' as const,
                           name: 'Minimalis Terang',
                           desc: 'Bersih tanpa kotak',
+                          thumb: '/templates/minimal.jpg',
                         },
                         {
                           id: 'diagonal' as const,
                           name: 'Gelombang Biru',
                           desc: 'Judul kiri & panel miring',
-                        },
-                        {
-                          id: 'random' as const,
-                          name: 'Acak',
-                          desc: 'Ganti otomatis tiap poster',
+                          thumb: '/templates/diagonal.jpg',
                         },
                       ] as const
                     ).map((tpl) => {
@@ -1501,87 +1640,24 @@ export default function HomePage() {
                           type="button"
                           onClick={() => handleSelectTemplate(tpl.id)}
                           aria-pressed={active}
-                          className={`group flex flex-col items-start gap-2 rounded-lg border p-2.5 text-left transition-all active:scale-[0.98] cursor-pointer ${
+                          className={`group flex flex-col items-start gap-2 rounded-lg border p-2 text-left transition-all active:scale-[0.98] cursor-pointer ${
                             active
                               ? 'border-blue-600 dark:border-blue-500 bg-blue-50/70 dark:bg-blue-950/40 ring-1 ring-blue-600/20 dark:ring-blue-500/30'
                               : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-950/60 hover:border-zinc-300 dark:hover:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-900'
                           }`}
                         >
-                          <div className="w-full aspect-[4/5] rounded-md border border-zinc-200/80 dark:border-zinc-800 bg-[#edf4ff] dark:bg-zinc-900 overflow-hidden relative flex items-center justify-center">
-                            {tpl.id === 'classic' && (
-                              <svg viewBox="0 0 80 100" className="w-full h-full">
-                                <rect width="80" height="100" fill="#edf4ff" />
-                                <rect x="22" y="6" width="36" height="3.5" rx="1.75" fill="#ffffff" stroke="#1e40af" strokeOpacity="0.25" strokeWidth="0.6" />
-                                <rect x="14" y="12.5" width="52" height="5.5" rx="1.5" fill="#0b2959" />
-                                <rect x="20" y="20.5" width="40" height="3.5" rx="1.75" fill="#ffffff" stroke="#1e40af" strokeOpacity="0.2" strokeWidth="0.6" />
-                                <circle cx="40" cy="37" r="7.5" fill="#94a3b8" />
-                                <path d="M27 60 C27 48 53 48 53 60 Z" fill="#94a3b8" />
-                                <rect x="22" y="56" width="36" height="7" rx="3" fill="#ffffff" stroke="#1d56a8" strokeOpacity="0.35" strokeWidth="0.8" />
-                                <rect x="7" y="65.5" width="66" height="9" rx="3" fill="#174896" />
-                                <rect x="7" y="76.5" width="30" height="15" rx="3" fill="#1c56b2" />
-                                <rect x="39" y="76.5" width="34" height="15" rx="3" fill="#1c56b2" />
-                                <rect x="0" y="94" width="80" height="6" fill="#0b2959" />
-                              </svg>
-                            )}
-                            {tpl.id === 'minimal' && (
-                              <svg viewBox="0 0 80 100" className="w-full h-full">
-                                <rect width="80" height="100" fill="#eff6ff" />
-                                <rect x="22" y="6" width="36" height="3.5" rx="1.75" fill="#ffffff" stroke="#0b2959" strokeOpacity="0.25" strokeWidth="0.6" />
-                                <rect x="14" y="12.5" width="52" height="6" rx="1.5" fill="#0b2550" />
-                                <rect x="18" y="21" width="44" height="4" rx="2" fill="#ffffff" stroke="#0b2959" strokeOpacity="0.25" strokeWidth="0.6" />
-                                <circle cx="40" cy="39" r="8" fill="#94a3b8" />
-                                <path d="M26 64 C26 51 54 51 54 64 Z" fill="#94a3b8" />
-                                <rect x="25" y="60" width="30" height="8" rx="4" fill="#1e53ab" />
-                                <rect x="10" y="72.5" width="60" height="2.4" rx="1.2" fill="#0b2550" fillOpacity="0.7" />
-                                <line x1="8" y1="77.5" x2="72" y2="77.5" stroke="#0b2550" strokeOpacity="0.18" strokeWidth="0.7" />
-                                <rect x="9" y="81" width="18" height="3.5" rx="1.5" fill="#fef08a" />
-                                <rect x="9" y="86.5" width="22" height="2" rx="1" fill="#0b2550" fillOpacity="0.45" />
-                                <rect x="9" y="90" width="18" height="2" rx="1" fill="#0b2550" fillOpacity="0.45" />
-                                <line x1="39" y1="80.5" x2="39" y2="95" stroke="#0b2550" strokeOpacity="0.18" strokeWidth="0.7" />
-                                <rect x="44" y="81" width="20" height="3.5" rx="1.5" fill="#bfdbfe" />
-                                <rect x="44" y="86.5" width="24" height="2" rx="1" fill="#0b2550" fillOpacity="0.45" />
-                                <rect x="44" y="90.5" width="27" height="4.5" rx="2" fill="none" stroke="#0b2550" strokeOpacity="0.45" strokeWidth="0.7" />
-                              </svg>
-                            )}
-                            {tpl.id === 'diagonal' && (
-                              <svg viewBox="0 0 80 100" className="w-full h-full">
-                                <rect width="80" height="100" fill="#edf4ff" />
-                                <rect x="7" y="7" width="32" height="2.8" rx="1" fill="#0b2550" fillOpacity="0.75" />
-                                <rect x="7" y="12" width="54" height="6.5" rx="1.5" fill="#0b2550" />
-                                <rect x="7" y="21" width="46" height="4.2" rx="2.1" fill="#ffffff" stroke="#0b2550" strokeOpacity="0.2" strokeWidth="0.6" />
-                                <circle cx="40" cy="39" r="8" fill="#94a3b8" />
-                                <path d="M26 68 C26 52 54 52 54 68 Z" fill="#94a3b8" />
-                                <path d="M0 72 Q0 67 6 66.5 L74 60.5 Q80 60 80 65 L80 100 L0 100 Z" fill="#1a4fa9" />
-                                <rect x="24" y="70" width="32" height="3.2" rx="1.6" fill="#ffffff" />
-                                <rect x="11" y="76" width="58" height="2" rx="1" fill="#ffffff" fillOpacity="0.75" />
-                                <line x1="8" y1="80.5" x2="72" y2="80.5" stroke="#ffffff" strokeOpacity="0.26" strokeWidth="0.7" />
-                                <rect x="9" y="83" width="18" height="3.2" rx="1.5" fill="#fef08a" />
-                                <rect x="9" y="88" width="22" height="1.8" rx="0.9" fill="#ffffff" fillOpacity="0.7" />
-                                <rect x="9" y="91.5" width="18" height="1.8" rx="0.9" fill="#ffffff" fillOpacity="0.7" />
-                                <rect x="43" y="83" width="20" height="3.2" rx="1.5" fill="#ffffff" />
-                                <rect x="43" y="88" width="24" height="1.8" rx="0.9" fill="#ffffff" fillOpacity="0.7" />
-                                <rect x="43" y="91.5" width="28" height="4.2" rx="1.8" fill="#0b2550" fillOpacity="0.45" stroke="#fde047" strokeOpacity="0.75" strokeWidth="0.7" />
-                              </svg>
-                            )}
-                            {tpl.id === 'random' && (
-                              <div className="flex flex-col items-center justify-center gap-1.5 text-blue-600 dark:text-blue-400">
-                                <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                                  <path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22" />
-                                  <path d="m18 2 4 4-4 4" />
-                                  <path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2" />
-                                  <path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8" />
-                                  <path d="m18 14 4 4-4 4" />
-                                </svg>
-                                <span className="text-[10px] font-semibold text-zinc-500 dark:text-zinc-400">
-                                  3 Template
-                                </span>
-                              </div>
-                            )}
+                          <div className="w-full aspect-[4/5] rounded-md border border-zinc-200/80 dark:border-zinc-800 bg-[#edf4ff] dark:bg-zinc-900 overflow-hidden">
+                            <img
+                              src={tpl.thumb}
+                              alt={`Pratinjau template ${tpl.name}`}
+                              loading="lazy"
+                              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                            />
                           </div>
-                          <div className="w-full space-y-0.5">
+                          <div className="w-full space-y-0.5 px-0.5">
                             <div className="flex items-center justify-between gap-1">
                               <span
-                                className={`text-[11px] font-semibold leading-tight ${
+                                className={`text-[11px] font-semibold leading-tight truncate ${
                                   active
                                     ? 'text-blue-700 dark:text-blue-300'
                                     : 'text-zinc-800 dark:text-zinc-200'
@@ -1600,6 +1676,137 @@ export default function HomePage() {
                         </button>
                       );
                     })}
+
+                    {/* Template Kustom yang Sudah Diunggah User */}
+                    {(posterMeta.custom_templates || []).map((ct) => {
+                      const tplId = `custom:${ct.id}` as PosterTemplateId;
+                      const active = posterMeta.template_id === tplId;
+                      return (
+                        <div key={ct.id} className="relative">
+                          <button
+                            type="button"
+                            onClick={() => handleSelectTemplate(tplId)}
+                            aria-pressed={active}
+                            className={`group w-full h-full flex flex-col items-start gap-2 rounded-lg border p-2 text-left transition-all active:scale-[0.98] cursor-pointer ${
+                              active
+                                ? 'border-blue-600 dark:border-blue-500 bg-blue-50/70 dark:bg-blue-950/40 ring-1 ring-blue-600/20 dark:ring-blue-500/30'
+                                : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-950/60 hover:border-zinc-300 dark:hover:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-900'
+                            }`}
+                          >
+                            <div className="relative w-full aspect-[4/5] rounded-md border border-zinc-200/80 dark:border-zinc-800 bg-zinc-100 dark:bg-zinc-900 overflow-hidden">
+                              <img
+                                src={ct.preview_url || ct.image_url}
+                                alt={`Template ${ct.name}`}
+                                loading="lazy"
+                                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                              />
+                              <span className="absolute bottom-1.5 left-1.5 rounded bg-zinc-950/70 px-1.5 py-0.5 text-[9px] font-semibold text-white backdrop-blur-xs">
+                                {ct.fit_mode === 'contain' ? 'Muat Utuh' : '4:5'}
+                              </span>
+                            </div>
+                            <div className="w-full space-y-0.5 px-0.5">
+                              <div className="flex items-center justify-between gap-1">
+                                <span
+                                  className={`text-[11px] font-semibold leading-tight truncate ${
+                                    active
+                                      ? 'text-blue-700 dark:text-blue-300'
+                                      : 'text-zinc-800 dark:text-zinc-200'
+                                  }`}
+                                >
+                                  {ct.name}
+                                </span>
+                                {active && (
+                                  <span className="h-2 w-2 rounded-full bg-blue-600 dark:bg-blue-400 shrink-0" />
+                                )}
+                              </div>
+                              <p className="text-[10px] leading-snug text-zinc-500 dark:text-zinc-400 truncate">
+                                {ct.person_removed ? 'Template kustom · AI bersih' : 'Template kustom'}
+                              </p>
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteCustomTemplate(ct.id)}
+                            aria-label={`Hapus template ${ct.name}`}
+                            title="Hapus template ini"
+                            className="absolute top-3 right-3 z-10 inline-flex h-5 w-5 items-center justify-center rounded-full bg-zinc-950/70 text-white hover:bg-rose-600 transition-colors cursor-pointer"
+                          >
+                            <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M18 6 6 18M6 6l12 12" />
+                            </svg>
+                          </button>
+                        </div>
+                      );
+                    })}
+
+                    {/* Mode Acak */}
+                    {(() => {
+                      const active = posterMeta.template_id === 'random';
+                      const totalPool = 3 + (posterMeta.custom_templates?.length || 0);
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => handleSelectTemplate('random')}
+                          aria-pressed={active}
+                          className={`group flex flex-col items-start gap-2 rounded-lg border p-2 text-left transition-all active:scale-[0.98] cursor-pointer ${
+                            active
+                              ? 'border-blue-600 dark:border-blue-500 bg-blue-50/70 dark:bg-blue-950/40 ring-1 ring-blue-600/20 dark:ring-blue-500/30'
+                              : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-950/60 hover:border-zinc-300 dark:hover:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-900'
+                          }`}
+                        >
+                          <div className="relative w-full aspect-[4/5] rounded-md border border-zinc-200/80 dark:border-zinc-800 bg-gradient-to-br from-blue-50 via-white to-sky-100/80 dark:from-zinc-900 dark:via-zinc-900 dark:to-blue-950/40 overflow-hidden flex items-center justify-center">
+                            <img
+                              src="/templates/classic.jpg"
+                              alt=""
+                              aria-hidden="true"
+                              className="absolute w-[56%] aspect-[4/5] rounded shadow-sm border border-white/80 object-cover -rotate-12 -translate-x-5 translate-y-1 opacity-85"
+                            />
+                            <img
+                              src="/templates/diagonal.jpg"
+                              alt=""
+                              aria-hidden="true"
+                              className="absolute w-[56%] aspect-[4/5] rounded shadow-sm border border-white/80 object-cover rotate-12 translate-x-5 translate-y-1 opacity-85"
+                            />
+                            <img
+                              src="/templates/minimal.jpg"
+                              alt=""
+                              aria-hidden="true"
+                              className="relative z-10 w-[58%] aspect-[4/5] rounded shadow-md border border-white object-cover"
+                            />
+                            <div className="absolute inset-0 z-20 flex items-center justify-center bg-zinc-950/15">
+                              <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/95 dark:bg-zinc-900/95 text-blue-600 dark:text-blue-400 shadow-sm">
+                                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
+                                  <path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22" />
+                                  <path d="m18 2 4 4-4 4" />
+                                  <path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2" />
+                                  <path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8" />
+                                  <path d="m18 14 4 4-4 4" />
+                                </svg>
+                              </span>
+                            </div>
+                          </div>
+                          <div className="w-full space-y-0.5 px-0.5">
+                            <div className="flex items-center justify-between gap-1">
+                              <span
+                                className={`text-[11px] font-semibold leading-tight ${
+                                  active
+                                    ? 'text-blue-700 dark:text-blue-300'
+                                    : 'text-zinc-800 dark:text-zinc-200'
+                                }`}
+                              >
+                                Acak ({totalPool} Template)
+                              </span>
+                              {active && (
+                                <span className="h-2 w-2 rounded-full bg-blue-600 dark:bg-blue-400 shrink-0" />
+                              )}
+                            </div>
+                            <p className="text-[10px] leading-snug text-zinc-500 dark:text-zinc-400">
+                              Ganti otomatis tiap poster
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })()}
                   </div>
                 </div>
 

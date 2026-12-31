@@ -166,3 +166,56 @@ export async function removePhotoBackgroundClient(
     skippedAi: false,
   };
 }
+
+/**
+ * Prepares a user-uploaded custom poster template in the browser:
+ * - Normalizes the original template cleanly (preserving exact aspect ratio for server 4:5 check)
+ * - Runs the free client-side AI model in a Web Worker to detect any foreground person silhouette
+ *   so the server can erase & inpaint the old person while keeping the template background intact.
+ */
+export async function prepareTemplateUploadClient(
+  file: File,
+  onProgress?: CutoutProgressCallback,
+  signal?: AbortSignal
+): Promise<{ originalBlob: Blob; cutoutBlob: Blob | null }> {
+  if (signal?.aborted) {
+    throw new DOMException('Upload dibatalkan.', 'AbortError');
+  }
+
+  onProgress?.('Membaca ukuran & rasio template...', 10);
+  const origCanvas = await decodeToCanvas(file, 1350);
+  const isTransparent = await detectTransparentBackground(file);
+  const originalBlob =
+    (await canvasToBlob(origCanvas, isTransparent ? 'image/png' : 'image/jpeg', 0.92)) || file;
+
+  if (isTransparent) {
+    return { originalBlob, cutoutBlob: null };
+  }
+
+  try {
+    const aiCanvas = await decodeToCanvas(file, 900);
+    const aiInput = await canvasToBlob(aiCanvas, 'image/png', 1);
+    if (!aiInput) return { originalBlob, cutoutBlob: null };
+
+    onProgress?.('Mendeteksi objek orang di template...', 25);
+
+    let cutoutBlob: Blob;
+    if (typeof Worker !== 'undefined') {
+      cutoutBlob = await runWorkerBackgroundRemoval(aiInput, onProgress, signal);
+    } else {
+      const { removeBackground } = await import('@imgly/background-removal');
+      cutoutBlob = await removeBackground(aiInput, {
+        model: 'isnet_fp16',
+        device: 'cpu',
+        rescale: true,
+        output: { format: 'image/png', quality: 1 },
+      });
+    }
+
+    return { originalBlob, cutoutBlob };
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') throw err;
+    // Degrade gracefully: keep full original template if AI detection is unavailable
+    return { originalBlob, cutoutBlob: null };
+  }
+}
