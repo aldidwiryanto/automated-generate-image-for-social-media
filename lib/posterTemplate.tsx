@@ -5,10 +5,20 @@ import sharp, { type OverlayOptions } from 'sharp';
 import {
   DEFAULT_POSTER_META,
   LEGACY_DEFAULT_SPEAKER_1,
+  POSTER_TEMPLATES,
+  type ConcretePosterTemplate,
   type PosterMeta,
+  type PosterTemplateId,
 } from './presets';
 
-export { DEFAULT_POSTER_META, LEGACY_DEFAULT_SPEAKER_1, type PosterMeta };
+export {
+  DEFAULT_POSTER_META,
+  LEGACY_DEFAULT_SPEAKER_1,
+  POSTER_TEMPLATES,
+  type ConcretePosterTemplate,
+  type PosterMeta,
+  type PosterTemplateId,
+};
 
 let cachedFontsPromise: Promise<
   Array<{ name: string; data: ArrayBuffer; weight: 600 | 800; style: 'normal' }>
@@ -85,7 +95,10 @@ async function loadSpeakerBuffer(customUrl?: string): Promise<Buffer> {
   return fs.readFile(localPath);
 }
 
-async function buildSpeakerAndShadow(speakerInput: Buffer): Promise<{
+async function buildSpeakerAndShadow(
+  speakerInput: Buffer,
+  fadeBottom = true
+): Promise<{
   speakerPng: Buffer;
   shadowPng: Buffer;
   width: number;
@@ -119,12 +132,12 @@ async function buildSpeakerAndShadow(speakerInput: Buffer): Promise<{
   const sh = height + pad * 2;
   const shadowRaw = Buffer.alloc(sw * sh * 4, 0);
 
-  // Smooth bottom 42px alpha taper so the lower hem blends seamlessly into the studio mist and schedule dock
-  const fadeZone = Math.min(42, Math.floor(height * 0.1));
+  // Smooth bottom alpha taper for mist-blended layouts; disabled when a hard blue sheet masks the waist
+  const fadeZone = fadeBottom ? Math.min(48, Math.floor(height * 0.11)) : 0;
 
   for (let y = 0; y < height; y++) {
     const bottomFade =
-      y >= height - fadeZone ? (height - 1 - y) / fadeZone : 1;
+      fadeZone > 0 && y >= height - fadeZone ? (height - 1 - y) / fadeZone : 1;
     for (let x = 0; x < width; x++) {
       const pIdx = (y * width + x) * 4;
       const origA = rgba[pIdx + 3];
@@ -317,22 +330,44 @@ export async function loadOriginalPhotoBackdrop(url?: string): Promise<Buffer | 
   }
 }
 
-function buildPhotoBackdropWashSvg(): string {
+function buildPhotoBackdropWashSvg(template: ConcretePosterTemplate): string {
+  if (template === 'diagonal') {
+    return `
+<svg width="1080" height="1350" viewBox="0 0 1080 1350" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="photoTopWashDiag" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f5f9ff" stop-opacity="0.96" />
+      <stop offset="56%" stop-color="#eef5ff" stop-opacity="0.72" />
+      <stop offset="100%" stop-color="#eef5ff" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="photoMidMistDiag" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#eef5ff" stop-opacity="0" />
+      <stop offset="65%" stop-color="#eef5ff" stop-opacity="0.52" />
+      <stop offset="100%" stop-color="#e5effe" stop-opacity="0.88" />
+    </linearGradient>
+  </defs>
+
+  <rect x="0" y="0" width="1080" height="330" fill="url(#photoTopWashDiag)" />
+  <rect x="0" y="750" width="1080" height="270" fill="url(#photoMidMistDiag)" />
+</svg>
+`;
+  }
+
   return `
 <svg width="1080" height="1350" viewBox="0 0 1080 1350" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <linearGradient id="photoTopWash" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#f2f7ff" stop-opacity="0.95" />
-      <stop offset="52%" stop-color="#edf4ff" stop-opacity="0.72" />
-      <stop offset="100%" stop-color="#edf4ff" stop-opacity="0" />
+      <stop offset="0%" stop-color="#f4f8ff" stop-opacity="0.96" />
+      <stop offset="54%" stop-color="#eef5ff" stop-opacity="0.74" />
+      <stop offset="100%" stop-color="#eef5ff" stop-opacity="0" />
     </linearGradient>
     <linearGradient id="photoBottomWash" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#e8f1ff" stop-opacity="0" />
-      <stop offset="34%" stop-color="#e8f1ff" stop-opacity="0.86" />
-      <stop offset="100%" stop-color="#dfecff" stop-opacity="0.98" />
+      <stop offset="0%" stop-color="#edf4ff" stop-opacity="0" />
+      <stop offset="34%" stop-color="#eef5ff" stop-opacity="0.88" />
+      <stop offset="100%" stop-color="#ebf3ff" stop-opacity="0.99" />
     </linearGradient>
     <radialGradient id="photoCenterLift" cx="50%" cy="46%" r="44%">
-      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.24" />
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22" />
       <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
     </radialGradient>
   </defs>
@@ -344,7 +379,37 @@ function buildPhotoBackdropWashSvg(): string {
 `;
 }
 
+function buildDiagonalPanelSvg(): string {
+  return `
+<svg width="1080" height="1350" viewBox="0 0 1080 1350" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="diagBlueBg" x1="0.08" y1="0" x2="0.92" y2="1">
+      <stop offset="0%" stop-color="#2260c4" />
+      <stop offset="54%" stop-color="#194ca8" />
+      <stop offset="100%" stop-color="#10367d" />
+    </linearGradient>
+    <linearGradient id="diagEdgeSheen" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#60a5fa" stop-opacity="0.32" />
+      <stop offset="50%" stop-color="#93c5fd" stop-opacity="0.2" />
+      <stop offset="100%" stop-color="#3b82f6" stop-opacity="0.24" />
+    </linearGradient>
+  </defs>
+  <path
+    d="M 0 1004 Q 0 956 48 951.6 L 1032 860.4 Q 1080 856 1080 904 L 1080 1350 L 0 1350 Z"
+    fill="url(#diagBlueBg)"
+  />
+  <path
+    d="M 0 1004 Q 0 956 48 951.6 L 1032 860.4 Q 1080 856 1080 904"
+    fill="none"
+    stroke="url(#diagEdgeSheen)"
+    stroke-width="2"
+  />
+</svg>
+`;
+}
+
 let lastFrameVariant: FrameVariant | null = null;
+let lastTemplateId: ConcretePosterTemplate | null = null;
 
 function pickFrameVariant(): FrameVariant {
   const pool = lastFrameVariant
@@ -355,412 +420,1230 @@ function pickFrameVariant(): FrameVariant {
   return chosen;
 }
 
-export async function renderPosterOverlay({
-  backgroundBuffer,
-  meta,
-  frameVariant,
-  isPhotoBackdrop = false,
-}: {
-  backgroundBuffer: Buffer;
+function resolveTemplateId(
+  requested?: PosterTemplateId,
+  excludeTemplate?: ConcretePosterTemplate
+): ConcretePosterTemplate {
+  if (requested === 'classic' || requested === 'minimal' || requested === 'diagonal') {
+    return requested;
+  }
+  if (requested === 'random') {
+    const avoid = excludeTemplate ?? lastTemplateId;
+    const pool = avoid ? POSTER_TEMPLATES.filter((t) => t !== avoid) : POSTER_TEMPLATES;
+    const chosen = pool[Math.floor(Math.random() * pool.length)];
+    lastTemplateId = chosen;
+    return chosen;
+  }
+  return 'classic';
+}
+
+interface PosterRenderData {
+  bgDataUrl: string;
+  badgeText: string;
+  titleText: string;
+  subtitleText: string;
+  speaker: { name: string; role: string };
+  benefits: string[];
+  requirements: string[];
   meta: PosterMeta;
-  frameVariant?: FrameVariant;
-  isPhotoBackdrop?: boolean;
-}): Promise<{ buffer: Buffer; mimeType: string; frameVariant: FrameVariant }> {
-  const activeFrame = frameVariant ?? pickFrameVariant();
-  const hideSpeaker = (meta.foto_narasumber || '').trim() === 'none';
+}
 
-  const [speakerRaw, fonts] = await Promise.all([
-    hideSpeaker ? Promise.resolve(null) : loadSpeakerBuffer(meta.foto_narasumber),
-    loadPosterFonts(),
-  ]);
-
-  const overlaySvg = isPhotoBackdrop
-    ? buildPhotoBackdropWashSvg()
-    : buildStudioBackdropSvg(activeFrame);
-  const studioOverlayPng = await sharp(Buffer.from(overlaySvg)).png().toBuffer();
-
-  let basePipeline = sharp(backgroundBuffer)
-    .rotate()
-    .resize(1080, 1350, { fit: 'cover', position: 'center' });
-
-  if (isPhotoBackdrop) {
-    basePipeline = basePipeline.blur(6.5).modulate({ saturation: 0.98, brightness: 1.02 });
-  }
-
-  const compositeLayers: OverlayOptions[] = [{ input: studioOverlayPng, top: 0, left: 0 }];
-
-  if (speakerRaw) {
-    const { speakerPng, shadowPng, width: spkW, height: spkH } =
-      await buildSpeakerAndShadow(speakerRaw);
-    // Anchor bottom of portrait at y=988 so waist tucks cleanly behind the full-width schedule bar
-    const speakerBottom = 988;
-    const speakerTop = Math.max(236, speakerBottom - spkH);
-    const speakerLeft = Math.round((1080 - spkW) / 2);
-    compositeLayers.push(
-      { input: shadowPng, top: speakerTop - 36 + 14, left: speakerLeft - 36 + 6 },
-      { input: speakerPng, top: speakerTop, left: speakerLeft }
-    );
-  }
-
-  const compositedStage = await basePipeline
-    .composite(compositeLayers)
-    .jpeg({ quality: 94 })
-    .toBuffer();
-
-  const bgDataUrl = `data:image/jpeg;base64,${compositedStage.toString('base64')}`;
-
-  const speaker = parseSpeaker(meta.narasumber_1);
-  const benefits = parseList(meta.benefit, 4);
-  const requirements = parseList(meta.syarat, 3);
-  const badgeText = (
-    meta.label_atas !== undefined
-      ? meta.label_atas
-      : DEFAULT_POSTER_META.label_atas || 'PROGRAM PELATIHAN & WORKSHOP'
-  )
-    .trim()
-    .toUpperCase();
-  const titleText = (meta.judul_acara || DEFAULT_POSTER_META.judul_acara).toUpperCase();
-  const subtitleText = meta.subjudul || DEFAULT_POSTER_META.subjudul;
-
+function renderClassicTemplate({
+  bgDataUrl,
+  badgeText,
+  titleText,
+  subtitleText,
+  speaker,
+  benefits,
+  requirements,
+  meta,
+}: PosterRenderData) {
   const titleFontSize =
     titleText.length > 32 ? '42px' : titleText.length > 22 ? '50px' : '58px';
   const subtitleFontSize = subtitleText.length > 48 ? '20px' : '23px';
 
-  const response = new ImageResponse(
-    (
-      <div
+  return (
+    <div
+      style={{
+        width: '1080px',
+        height: '1350px',
+        display: 'flex',
+        flexDirection: 'column',
+        position: 'relative',
+        backgroundColor: '#eaf3ff',
+        fontFamily: '"Plus Jakarta Sans"',
+        overflow: 'hidden',
+      }}
+    >
+      <img
+        src={bgDataUrl}
+        alt=""
+        width={1080}
+        height={1350}
         style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
           width: '1080px',
           height: '1350px',
+          objectFit: 'cover',
+        }}
+      />
+
+      {/* Soft lower-waist studio mist seamlessly blending portrait base into info dock */}
+      <div
+        style={{
+          position: 'absolute',
+          left: 0,
+          bottom: 0,
+          width: '1080px',
+          height: '462px',
+          display: 'flex',
+          background:
+            'linear-gradient(180deg, rgba(226,238,255,0) 0%, rgba(226,238,255,0.85) 22%, rgba(223,236,255,0.97) 40%, rgba(220,234,255,0.99) 100%)',
+        }}
+      />
+
+      {/* Top Header Block */}
+      <div
+        style={{
+          position: 'relative',
           display: 'flex',
           flexDirection: 'column',
-          position: 'relative',
-          backgroundColor: '#eaf3ff',
-          fontFamily: '"Plus Jakarta Sans"',
-          overflow: 'hidden',
+          alignItems: 'center',
+          paddingTop: '38px',
+          paddingLeft: '56px',
+          paddingRight: '56px',
+          width: '100%',
         }}
       >
-        <img
-          src={bgDataUrl}
-          alt=""
-          width={1080}
-          height={1350}
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            width: '1080px',
-            height: '1350px',
-            objectFit: 'cover',
-          }}
-        />
+        {badgeText && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
+              backgroundColor: 'rgba(255, 255, 255, 0.84)',
+              border: '1.5px solid rgba(16, 55, 117, 0.2)',
+              borderRadius: '999px',
+              padding: '6px 20px',
+              marginBottom: '14px',
+            }}
+          >
+            <div
+              style={{
+                width: '9px',
+                height: '9px',
+                borderRadius: '999px',
+                backgroundColor: '#eab308',
+                display: 'flex',
+              }}
+            />
+            <span
+              style={{
+                fontSize: '14px',
+                fontWeight: 800,
+                letterSpacing: '0.1em',
+                color: '#103775',
+              }}
+            >
+              {badgeText}
+            </span>
+          </div>
+        )}
 
-        {/* Soft lower-waist studio mist seamlessly blending portrait base into info dock */}
         <div
           style={{
-            position: 'absolute',
-            left: 0,
-            bottom: 0,
-            width: '1080px',
-            height: '462px',
             display: 'flex',
-            background:
-              'linear-gradient(180deg, rgba(226,238,255,0) 0%, rgba(226,238,255,0.85) 22%, rgba(223,236,255,0.97) 40%, rgba(220,234,255,0.99) 100%)',
+            textAlign: 'center',
+            justifyContent: 'center',
+            fontSize: titleFontSize,
+            fontWeight: 800,
+            letterSpacing: '-0.025em',
+            lineHeight: 1.08,
+            color: '#0b2959',
+            textShadow: '0 3px 16px rgba(255,255,255,0.95)',
           }}
-        />
+        >
+          {titleText}
+        </div>
 
-        {/* Top Header Block */}
         <div
           style={{
-            position: 'relative',
+            display: 'flex',
+            textAlign: 'center',
+            justifyContent: 'center',
+            marginTop: '10px',
+            fontSize: subtitleFontSize,
+            fontWeight: 600,
+            lineHeight: 1.28,
+            color: '#1b4b94',
+            backgroundColor: 'rgba(255,255,255,0.88)',
+            border: '1px solid rgba(27,75,148,0.16)',
+            borderRadius: '999px',
+            padding: '6px 24px',
+          }}
+        >
+          {subtitleText}
+        </div>
+      </div>
+
+      {/* Center Stage Spacer */}
+      <div style={{ flex: 1, display: 'flex' }} />
+
+      {/* Single Speaker Nameplate */}
+      <div
+        style={{
+          position: 'relative',
+          display: 'flex',
+          justifyContent: 'center',
+          paddingLeft: '54px',
+          paddingRight: '54px',
+          marginBottom: '14px',
+          width: '100%',
+        }}
+      >
+        <div
+          style={{
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
-            paddingTop: '38px',
-            paddingLeft: '56px',
-            paddingRight: '56px',
-            width: '100%',
+            backgroundColor: 'rgba(255, 255, 255, 0.96)',
+            border: '2px solid rgba(23, 73, 150, 0.24)',
+            borderRadius: '16px',
+            padding: '10px 34px',
+            minWidth: '340px',
+            boxShadow: '0 10px 26px rgba(11, 41, 89, 0.18)',
           }}
         >
-          {badgeText && (
+          <div
+            style={{
+              display: 'flex',
+              fontSize: '24px',
+              fontWeight: 800,
+              letterSpacing: '-0.015em',
+              color: '#0b2959',
+            }}
+          >
+            {speaker.name}
+          </div>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              marginTop: '3px',
+            }}
+          >
             <div
               style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '10px',
-                backgroundColor: 'rgba(255, 255, 255, 0.84)',
-                border: '1.5px solid rgba(16, 55, 117, 0.2)',
+                width: '7px',
+                height: '7px',
                 borderRadius: '999px',
-                padding: '6px 20px',
-                marginBottom: '14px',
+                backgroundColor: '#eab308',
+                display: 'flex',
+              }}
+            />
+            <span
+              style={{
+                fontSize: '15px',
+                fontWeight: 600,
+                color: '#1d56a8',
+                letterSpacing: '0.01em',
               }}
             >
-              <div
-                style={{
-                  width: '9px',
-                  height: '9px',
-                  borderRadius: '999px',
-                  backgroundColor: '#eab308',
-                  display: 'flex',
-                }}
-              />
-              <span
-                style={{
-                  fontSize: '14px',
-                  fontWeight: 800,
-                  letterSpacing: '0.1em',
-                  color: '#103775',
-                }}
-              >
-                {badgeText}
-              </span>
-            </div>
-          )}
+              {speaker.role}
+            </span>
+          </div>
+        </div>
+      </div>
 
-          <div
-            style={{
-              display: 'flex',
-              textAlign: 'center',
-              justifyContent: 'center',
-              fontSize: titleFontSize,
-              fontWeight: 800,
-              letterSpacing: '-0.025em',
-              lineHeight: 1.08,
-              color: '#0b2959',
-              textShadow: '0 3px 16px rgba(255,255,255,0.95)',
-            }}
-          >
-            {titleText}
+      {/* Bottom Information Architecture */}
+      <div
+        style={{
+          position: 'relative',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '14px',
+          paddingLeft: '48px',
+          paddingRight: '48px',
+          paddingBottom: '22px',
+          width: '100%',
+        }}
+      >
+        {/* Row 1: Date | Time | Location */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            background: 'linear-gradient(135deg, #1d5bbf 0%, #0e336e 100%)',
+            border: '2px solid rgba(255,255,255,0.9)',
+            borderRadius: '18px',
+            padding: '18px 24px',
+            color: '#ffffff',
+            boxShadow: '0 10px 24px rgba(11,41,89,0.24)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1 }}>
+            <div
+              style={{
+                width: '42px',
+                height: '42px',
+                borderRadius: '10px',
+                backgroundColor: 'rgba(255,255,255,0.15)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fde047" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                <line x1="16" y1="2" x2="16" y2="6" />
+                <line x1="8" y1="2" x2="8" y2="6" />
+                <line x1="3" y1="10" x2="21" y2="10" />
+              </svg>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              <span style={{ fontSize: '11px', color: '#bfdbfe', fontWeight: 800, letterSpacing: '0.07em' }}>
+                TANGGAL
+              </span>
+              <span style={{ fontSize: '18px', fontWeight: 800, lineHeight: 1.25 }}>{meta.tanggal}</span>
+            </div>
           </div>
 
-          <div
-            style={{
-              display: 'flex',
-              textAlign: 'center',
-              justifyContent: 'center',
-              marginTop: '10px',
-              fontSize: subtitleFontSize,
-              fontWeight: 600,
-              lineHeight: 1.28,
-              color: '#1b4b94',
-              backgroundColor: 'rgba(255,255,255,0.88)',
-              border: '1px solid rgba(27,75,148,0.16)',
-              borderRadius: '999px',
-              padding: '6px 24px',
-            }}
-          >
-            {subtitleText}
+          <div style={{ width: '1.5px', height: '40px', backgroundColor: 'rgba(255,255,255,0.24)', margin: '0 14px', display: 'flex' }} />
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1 }}>
+            <div
+              style={{
+                width: '42px',
+                height: '42px',
+                borderRadius: '10px',
+                backgroundColor: 'rgba(255,255,255,0.15)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fde047" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="9" />
+                <polyline points="12 7 12 12 15.5 14" />
+              </svg>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              <span style={{ fontSize: '11px', color: '#bfdbfe', fontWeight: 800, letterSpacing: '0.07em' }}>
+                WAKTU
+              </span>
+              <span style={{ fontSize: '18px', fontWeight: 800, lineHeight: 1.25 }}>{meta.jam}</span>
+            </div>
+          </div>
+
+          <div style={{ width: '1.5px', height: '40px', backgroundColor: 'rgba(255,255,255,0.24)', margin: '0 14px', display: 'flex' }} />
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1 }}>
+            <div
+              style={{
+                width: '42px',
+                height: '42px',
+                borderRadius: '10px',
+                backgroundColor: 'rgba(255,255,255,0.15)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fde047" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z" />
+                <circle cx="12" cy="10" r="3" />
+              </svg>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              <span style={{ fontSize: '11px', color: '#bfdbfe', fontWeight: 800, letterSpacing: '0.07em' }}>
+                LOKASI
+              </span>
+              <span style={{ fontSize: '17px', fontWeight: 800, lineHeight: 1.25 }}>{meta.lokasi}</span>
+            </div>
           </div>
         </div>
 
-        {/* Center Stage Spacer */}
-        <div style={{ flex: 1, display: 'flex' }} />
-
-        {/* Single Speaker Nameplate */}
-        <div
-          style={{
-            position: 'relative',
-            display: 'flex',
-            justifyContent: 'center',
-            paddingLeft: '54px',
-            paddingRight: '54px',
-            marginBottom: '14px',
-            width: '100%',
-          }}
-        >
+        {/* Row 2: Benefit Card | Info & Contact Card */}
+        <div style={{ display: 'flex', gap: '14px', width: '100%' }}>
           <div
             style={{
+              flex: 1,
               display: 'flex',
               flexDirection: 'column',
-              alignItems: 'center',
-              backgroundColor: 'rgba(255, 255, 255, 0.96)',
-              border: '2px solid rgba(23, 73, 150, 0.24)',
-              borderRadius: '16px',
-              padding: '10px 34px',
-              minWidth: '340px',
-              boxShadow: '0 10px 26px rgba(11, 41, 89, 0.18)',
-            }}
-          >
-            <div
-              style={{
-                display: 'flex',
-                fontSize: '24px',
-                fontWeight: 800,
-                letterSpacing: '-0.015em',
-                color: '#0b2959',
-              }}
-            >
-              {speaker.name}
-            </div>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                marginTop: '3px',
-              }}
-            >
-              <div
-                style={{
-                  width: '7px',
-                  height: '7px',
-                  borderRadius: '999px',
-                  backgroundColor: '#eab308',
-                  display: 'flex',
-                }}
-              />
-              <span
-                style={{
-                  fontSize: '15px',
-                  fontWeight: 600,
-                  color: '#1d56a8',
-                  letterSpacing: '0.01em',
-                }}
-              >
-                {speaker.role}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Bottom Information Architecture */}
-        <div
-          style={{
-            position: 'relative',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '14px',
-            paddingLeft: '48px',
-            paddingRight: '48px',
-            paddingBottom: '22px',
-            width: '100%',
-          }}
-        >
-          {/* Row 1: Date | Time | Location */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              background: 'linear-gradient(135deg, #1d5bbf 0%, #0e336e 100%)',
+              background: 'linear-gradient(145deg, #2162c7 0%, #113b7d 100%)',
               border: '2px solid rgba(255,255,255,0.9)',
               borderRadius: '18px',
-              padding: '18px 24px',
+              padding: '18px 22px',
               color: '#ffffff',
-              boxShadow: '0 10px 24px rgba(11,41,89,0.24)',
+              boxShadow: '0 8px 20px rgba(11,41,89,0.2)',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1 }}>
-              <div
-                style={{
-                  width: '42px',
-                  height: '42px',
-                  borderRadius: '10px',
-                  backgroundColor: 'rgba(255,255,255,0.15)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fde047" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-                  <line x1="16" y1="2" x2="16" y2="6" />
-                  <line x1="8" y1="2" x2="8" y2="6" />
-                  <line x1="3" y1="10" x2="21" y2="10" />
-                </svg>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column' }}>
-                <span style={{ fontSize: '11px', color: '#bfdbfe', fontWeight: 800, letterSpacing: '0.07em' }}>
-                  TANGGAL
-                </span>
-                <span style={{ fontSize: '18px', fontWeight: 800, lineHeight: 1.25 }}>{meta.tanggal}</span>
-              </div>
+            <div
+              style={{
+                display: 'flex',
+                alignSelf: 'flex-start',
+                backgroundColor: '#fef08a',
+                color: '#0b2959',
+                fontSize: '13px',
+                fontWeight: 800,
+                letterSpacing: '0.05em',
+                padding: '5px 12px',
+                borderRadius: '8px',
+                marginBottom: '12px',
+              }}
+            >
+              BENEFIT PESERTA
             </div>
-
-            <div style={{ width: '1.5px', height: '40px', backgroundColor: 'rgba(255,255,255,0.24)', margin: '0 14px', display: 'flex' }} />
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1 }}>
-              <div
-                style={{
-                  width: '42px',
-                  height: '42px',
-                  borderRadius: '10px',
-                  backgroundColor: 'rgba(255,255,255,0.15)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fde047" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="9" />
-                  <polyline points="12 7 12 12 15.5 14" />
-                </svg>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column' }}>
-                <span style={{ fontSize: '11px', color: '#bfdbfe', fontWeight: 800, letterSpacing: '0.07em' }}>
-                  WAKTU
-                </span>
-                <span style={{ fontSize: '18px', fontWeight: 800, lineHeight: 1.25 }}>{meta.jam}</span>
-              </div>
-            </div>
-
-            <div style={{ width: '1.5px', height: '40px', backgroundColor: 'rgba(255,255,255,0.24)', margin: '0 14px', display: 'flex' }} />
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1 }}>
-              <div
-                style={{
-                  width: '42px',
-                  height: '42px',
-                  borderRadius: '10px',
-                  backgroundColor: 'rgba(255,255,255,0.15)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0,
-                }}
-              >
-                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fde047" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z" />
-                  <circle cx="12" cy="10" r="3" />
-                </svg>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column' }}>
-                <span style={{ fontSize: '11px', color: '#bfdbfe', fontWeight: 800, letterSpacing: '0.07em' }}>
-                  LOKASI
-                </span>
-                <span style={{ fontSize: '17px', fontWeight: 800, lineHeight: 1.25 }}>{meta.lokasi}</span>
-              </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              {benefits.map((item, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                    fontSize: '16px',
+                    fontWeight: 600,
+                    lineHeight: 1.3,
+                  }}
+                >
+                  <div
+                    style={{
+                      width: '7px',
+                      height: '7px',
+                      borderRadius: '999px',
+                      backgroundColor: '#fde047',
+                      display: 'flex',
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span>{item}</span>
+                </div>
+              ))}
             </div>
           </div>
 
-          {/* Row 2: Benefit Card | Info & Contact Card */}
-          <div style={{ display: 'flex', gap: '14px', width: '100%' }}>
-            <div
-              style={{
-                flex: 1,
-                display: 'flex',
-                flexDirection: 'column',
-                background: 'linear-gradient(145deg, #2162c7 0%, #113b7d 100%)',
-                border: '2px solid rgba(255,255,255,0.9)',
-                borderRadius: '18px',
-                padding: '18px 22px',
-                color: '#ffffff',
-                boxShadow: '0 8px 20px rgba(11,41,89,0.2)',
-              }}
-            >
+          <div
+            style={{
+              flex: 1.28,
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              background: 'linear-gradient(145deg, #2162c7 0%, #113b7d 100%)',
+              border: '2px solid rgba(255,255,255,0.9)',
+              borderRadius: '18px',
+              padding: '18px 22px',
+              color: '#ffffff',
+              boxShadow: '0 8px 20px rgba(11,41,89,0.2)',
+            }}
+          >
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
               <div
                 style={{
                   display: 'flex',
                   alignSelf: 'flex-start',
-                  backgroundColor: '#fef08a',
-                  color: '#0b2959',
+                  backgroundColor: '#ffffff',
+                  color: '#0e336e',
                   fontSize: '13px',
                   fontWeight: 800,
                   letterSpacing: '0.05em',
                   padding: '5px 12px',
                   borderRadius: '8px',
+                  marginBottom: '12px',
+                }}
+              >
+                INFO &amp; PENDAFTARAN
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                {requirements.map((item, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '10px',
+                      fontSize: '15px',
+                      fontWeight: 600,
+                      lineHeight: 1.3,
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: '6px',
+                        height: '6px',
+                        borderRadius: '999px',
+                        backgroundColor: '#93c5fd',
+                        display: 'flex',
+                        flexShrink: 0,
+                      }}
+                    />
+                    <span>{item}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginTop: '14px',
+                backgroundColor: 'rgba(8, 24, 57, 0.48)',
+                border: '1.5px solid rgba(254, 240, 138, 0.5)',
+                borderRadius: '10px',
+                padding: '9px 14px',
+              }}
+            >
+              <span style={{ fontSize: '12px', fontWeight: 800, color: '#fde047', letterSpacing: '0.06em' }}>
+                NARAHUBUNG
+              </span>
+              <span style={{ fontSize: '16px', fontWeight: 800, color: '#ffffff' }}>
+                {meta.kontak}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Footer Bar */}
+      <div
+        style={{
+          position: 'relative',
+          width: '1080px',
+          height: '52px',
+          backgroundColor: '#0b2959',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: '#ffffff',
+          fontSize: '17px',
+          fontWeight: 800,
+          letterSpacing: '0.02em',
+        }}
+      >
+        {meta.penyelenggara}
+      </div>
+    </div>
+  );
+}
+
+function renderMinimalTemplate({
+  bgDataUrl,
+  badgeText,
+  titleText,
+  subtitleText,
+  speaker,
+  benefits,
+  requirements,
+  meta,
+}: PosterRenderData) {
+  const titleFontSize =
+    titleText.length > 30 ? '46px' : titleText.length > 20 ? '56px' : '72px';
+  const subtitleFontSize = subtitleText.length > 48 ? '21px' : '26px';
+  const scheduleCombinedLen =
+    (meta.tanggal || '').length + (meta.jam || '').length + (meta.lokasi || '').length;
+  const scheduleFontSize = scheduleCombinedLen > 54 ? '18px' : '21px';
+  const listFontSize =
+    [...benefits, ...requirements].some((item) => item.length > 34) ? '17px' : '19px';
+  const contactFontSize = (meta.kontak || '').length > 26 ? '16px' : '18px';
+  const organizerText = (meta.penyelenggara || '').trim();
+
+  return (
+    <div
+      style={{
+        width: '1080px',
+        height: '1350px',
+        display: 'flex',
+        flexDirection: 'column',
+        position: 'relative',
+        backgroundColor: '#eef5ff',
+        fontFamily: '"Plus Jakarta Sans"',
+        overflow: 'hidden',
+      }}
+    >
+      <img
+        src={bgDataUrl}
+        alt=""
+        width={1080}
+        height={1350}
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          width: '1080px',
+          height: '1350px',
+          objectFit: 'cover',
+        }}
+      />
+
+      {/* Airy ice-white lower mist smoothly dissolving speaker waist into clean boxless footer */}
+      <div
+        style={{
+          position: 'absolute',
+          left: 0,
+          bottom: 0,
+          width: '1080px',
+          height: '516px',
+          display: 'flex',
+          background:
+            'linear-gradient(180deg, rgba(238,245,255,0) 0%, rgba(238,245,255,0.84) 19%, rgba(238,245,255,0.98) 31%, rgba(236,243,255,1) 100%)',
+        }}
+      />
+
+      {/* Centered Top Header */}
+      <div
+        style={{
+          position: 'relative',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          paddingTop: '26px',
+          paddingLeft: '56px',
+          paddingRight: '56px',
+          width: '100%',
+        }}
+      >
+        {badgeText && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
+              backgroundColor: 'rgba(255, 255, 255, 0.72)',
+              border: '1.5px solid rgba(11, 41, 89, 0.18)',
+              borderRadius: '999px',
+              padding: '6px 22px',
+              marginBottom: '12px',
+            }}
+          >
+            <div
+              style={{
+                width: '10px',
+                height: '10px',
+                borderRadius: '999px',
+                backgroundColor: '#eab308',
+                display: 'flex',
+              }}
+            />
+            <span
+              style={{
+                fontSize: '16px',
+                fontWeight: 800,
+                letterSpacing: '0.06em',
+                color: '#0e2c5c',
+              }}
+            >
+              {badgeText}
+            </span>
+          </div>
+        )}
+
+        <div
+          style={{
+            display: 'flex',
+            textAlign: 'center',
+            justifyContent: 'center',
+            fontSize: titleFontSize,
+            fontWeight: 800,
+            letterSpacing: '-0.025em',
+            lineHeight: 1.06,
+            color: '#0b2550',
+          }}
+        >
+          {titleText}
+        </div>
+
+        <div
+          style={{
+            display: 'flex',
+            textAlign: 'center',
+            justifyContent: 'center',
+            marginTop: '12px',
+            fontSize: subtitleFontSize,
+            fontWeight: 600,
+            lineHeight: 1.25,
+            color: '#0f2f66',
+            backgroundColor: 'rgba(255, 255, 255, 0.62)',
+            border: '1.5px solid rgba(11, 41, 89, 0.22)',
+            borderRadius: '999px',
+            padding: '9px 30px',
+          }}
+        >
+          {subtitleText}
+        </div>
+      </div>
+
+      {/* Open Portrait Stage */}
+      <div style={{ flex: 1, display: 'flex' }} />
+
+      {/* Royal-Blue Pill Speaker Nameplate */}
+      <div
+        style={{
+          position: 'relative',
+          display: 'flex',
+          justifyContent: 'center',
+          width: '100%',
+          marginBottom: '30px',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            background: 'linear-gradient(180deg, #265ec0 0%, #1b4a9c 100%)',
+            borderRadius: '999px',
+            padding: '12px 54px',
+            minWidth: '220px',
+            boxShadow: '0 10px 26px rgba(18, 56, 125, 0.26)',
+          }}
+        >
+          <span
+            style={{
+              fontSize: '27px',
+              fontWeight: 800,
+              color: '#ffffff',
+              letterSpacing: '-0.015em',
+              lineHeight: 1.15,
+            }}
+          >
+            {speaker.name}
+          </span>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '7px',
+              marginTop: '3px',
+            }}
+          >
+            <div
+              style={{
+                width: '6px',
+                height: '6px',
+                borderRadius: '999px',
+                backgroundColor: '#dbeafe',
+                display: 'flex',
+              }}
+            />
+            <span
+              style={{
+                fontSize: '16px',
+                fontWeight: 600,
+                color: '#dbeafe',
+              }}
+            >
+              {speaker.role}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Boxless Horizontal Schedule Strip */}
+      <div
+        style={{
+          position: 'relative',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: scheduleCombinedLen > 54 ? '16px' : '22px',
+          paddingLeft: '48px',
+          paddingRight: '48px',
+          marginBottom: '20px',
+          width: '100%',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#0f2d5e" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+            <line x1="16" y1="2" x2="16" y2="6" />
+            <line x1="8" y1="2" x2="8" y2="6" />
+            <line x1="3" y1="10" x2="21" y2="10" />
+          </svg>
+          <span style={{ fontSize: scheduleFontSize, fontWeight: 600, color: '#0b2550' }}>
+            {meta.tanggal}
+          </span>
+        </div>
+
+        <div style={{ width: '7px', height: '7px', borderRadius: '999px', backgroundColor: '#0b2550', display: 'flex', flexShrink: 0 }} />
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#0f2d5e" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="9" />
+            <polyline points="12 7 12 12 15.5 14" />
+          </svg>
+          <span style={{ fontSize: scheduleFontSize, fontWeight: 600, color: '#0b2550' }}>
+            {meta.jam}
+          </span>
+        </div>
+
+        <div style={{ width: '7px', height: '7px', borderRadius: '999px', backgroundColor: '#0b2550', display: 'flex', flexShrink: 0 }} />
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#0f2d5e" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z" />
+            <circle cx="12" cy="10" r="3" />
+          </svg>
+          <span style={{ fontSize: scheduleFontSize, fontWeight: 600, color: '#0b2550' }}>
+            {meta.lokasi}
+          </span>
+        </div>
+      </div>
+
+      {/* Subtle Horizontal Hairline */}
+      <div
+        style={{
+          position: 'relative',
+          display: 'flex',
+          paddingLeft: '64px',
+          paddingRight: '64px',
+          marginBottom: '22px',
+          width: '100%',
+        }}
+      >
+        <div
+          style={{
+            width: '100%',
+            height: '1.5px',
+            backgroundColor: 'rgba(11, 41, 89, 0.2)',
+            display: 'flex',
+          }}
+        />
+      </div>
+
+      {/* Boxless 2-Column Benefit & Registration Details */}
+      <div
+        style={{
+          position: 'relative',
+          display: 'flex',
+          alignItems: 'stretch',
+          paddingLeft: '68px',
+          paddingRight: '68px',
+          paddingBottom: organizerText ? '14px' : '32px',
+          width: '100%',
+        }}
+      >
+        {/* Left: Benefit Peserta */}
+        <div
+          style={{
+            flex: 1,
+            display: 'flex',
+            flexDirection: 'column',
+            paddingRight: '34px',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignSelf: 'flex-start',
+              backgroundColor: '#fef08a',
+              color: '#0b2550',
+              fontSize: '15px',
+              fontWeight: 800,
+              letterSpacing: '0.03em',
+              padding: '6px 16px',
+              borderRadius: '10px',
+              marginBottom: '14px',
+            }}
+          >
+            BENEFIT PESERTA
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '9px' }}>
+            {benefits.map((item, idx) => (
+              <div
+                key={idx}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '11px',
+                  fontSize: listFontSize,
+                  fontWeight: 600,
+                  color: '#0f2544',
+                  lineHeight: 1.3,
+                }}
+              >
+                <div
+                  style={{
+                    width: '6px',
+                    height: '6px',
+                    borderRadius: '999px',
+                    backgroundColor: '#0b2550',
+                    display: 'flex',
+                    flexShrink: 0,
+                  }}
+                />
+                <span>{item}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Center Vertical Hairline */}
+        <div
+          style={{
+            width: '1.5px',
+            backgroundColor: 'rgba(11, 41, 89, 0.16)',
+            marginTop: '4px',
+            marginBottom: '4px',
+            display: 'flex',
+          }}
+        />
+
+        {/* Right: Info & Pendaftaran + Outlined Contact Pill */}
+        <div
+          style={{
+            flex: 1.18,
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            paddingLeft: '40px',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column' }}>
+            <div
+              style={{
+                display: 'flex',
+                alignSelf: 'flex-start',
+                backgroundColor: '#bfdbfe',
+                color: '#0b2550',
+                fontSize: '15px',
+                fontWeight: 800,
+                letterSpacing: '0.03em',
+                padding: '6px 16px',
+                borderRadius: '10px',
+                marginBottom: '14px',
+              }}
+            >
+              INFO &amp; PENDAFTARAN
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '9px' }}>
+              {requirements.map((item, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '11px',
+                    fontSize: listFontSize,
+                    fontWeight: 600,
+                    color: '#0f2544',
+                    lineHeight: 1.3,
+                  }}
+                >
+                  <div
+                    style={{
+                      width: '6px',
+                      height: '6px',
+                      borderRadius: '999px',
+                      backgroundColor: '#0b2550',
+                      display: 'flex',
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span>{item}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+              marginTop: '16px',
+              backgroundColor: 'rgba(255, 255, 255, 0.52)',
+              border: '1.8px solid rgba(11, 41, 89, 0.44)',
+              borderRadius: '14px',
+              padding: '9px 18px',
+            }}
+          >
+            <span style={{ fontSize: contactFontSize, fontWeight: 600, color: '#0f2544' }}>
+              Narahubung:
+            </span>
+            <span style={{ fontSize: contactFontSize, fontWeight: 800, color: '#0b2550' }}>
+              {meta.kontak}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Subtle Organizer Footer */}
+      {organizerText && (
+        <div
+          style={{
+            position: 'relative',
+            display: 'flex',
+            justifyContent: 'center',
+            paddingBottom: '14px',
+            width: '100%',
+            fontSize: '12px',
+            fontWeight: 600,
+            color: 'rgba(11, 41, 89, 0.5)',
+            letterSpacing: '0.02em',
+          }}
+        >
+          {organizerText}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function renderDiagonalTemplate({
+  bgDataUrl,
+  badgeText,
+  titleText,
+  subtitleText,
+  speaker,
+  benefits,
+  requirements,
+  meta,
+}: PosterRenderData) {
+  const titleFontSize =
+    titleText.length > 30 ? '48px' : titleText.length > 20 ? '60px' : '76px';
+  const subtitleFontSize = subtitleText.length > 48 ? '21px' : '26px';
+  const speakerCombinedLen = speaker.name.length + speaker.role.length;
+  const speakerNameSize = speakerCombinedLen > 28 ? '27px' : '34px';
+  const speakerRoleSize = speakerCombinedLen > 28 ? '23px' : '30px';
+  const scheduleCombinedLen =
+    (meta.tanggal || '').length + (meta.jam || '').length + (meta.lokasi || '').length;
+  const scheduleFontSize = scheduleCombinedLen > 54 ? '18px' : '21px';
+  const listFontSize =
+    [...benefits, ...requirements].some((item) => item.length > 34) ? '16px' : '18px';
+  const contactFontSize = (meta.kontak || '').length > 24 ? '15px' : '17px';
+  const organizerText = (meta.penyelenggara || '').trim();
+
+  return (
+    <div
+      style={{
+        width: '1080px',
+        height: '1350px',
+        display: 'flex',
+        flexDirection: 'column',
+        position: 'relative',
+        backgroundColor: '#eaf3ff',
+        fontFamily: '"Plus Jakarta Sans"',
+        overflow: 'hidden',
+      }}
+    >
+      <img
+        src={bgDataUrl}
+        alt=""
+        width={1080}
+        height={1350}
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          width: '1080px',
+          height: '1350px',
+          objectFit: 'cover',
+        }}
+      />
+
+      {/* Left-Aligned Bold Editorial Header */}
+      <div
+        style={{
+          position: 'relative',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'flex-start',
+          paddingTop: '34px',
+          paddingLeft: '58px',
+          paddingRight: '58px',
+          width: '100%',
+        }}
+      >
+        {badgeText && (
+          <div
+            style={{
+              display: 'flex',
+              fontSize: '22px',
+              fontWeight: 800,
+              letterSpacing: '0.03em',
+              color: '#0b2550',
+              marginBottom: '6px',
+            }}
+          >
+            {badgeText}
+          </div>
+        )}
+
+        <div
+          style={{
+            display: 'flex',
+            textAlign: 'left',
+            fontSize: titleFontSize,
+            fontWeight: 800,
+            letterSpacing: '-0.025em',
+            lineHeight: 1.04,
+            color: '#0b2550',
+          }}
+        >
+          {titleText}
+        </div>
+
+        <div
+          style={{
+            display: 'flex',
+            marginTop: '14px',
+            fontSize: subtitleFontSize,
+            fontWeight: 600,
+            lineHeight: 1.25,
+            color: '#0b2550',
+            backgroundColor: 'rgba(255, 255, 255, 0.8)',
+            border: '1.5px solid rgba(11, 41, 89, 0.16)',
+            borderRadius: '999px',
+            padding: '9px 26px',
+          }}
+        >
+          {subtitleText}
+        </div>
+      </div>
+
+      {/* Content Anchored Inside the Slanted Royal-Blue Bottom Sheet */}
+      <div
+        style={{
+          position: 'absolute',
+          left: 0,
+          top: '954px',
+          width: '1080px',
+          height: '396px',
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'space-between',
+          paddingLeft: '64px',
+          paddingRight: '64px',
+          paddingBottom: organizerText ? '14px' : '26px',
+        }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
+          {/* Single-Line Speaker Row */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '14px',
+              width: '100%',
+            }}
+          >
+            <span
+              style={{
+                fontSize: speakerNameSize,
+                fontWeight: 800,
+                color: '#ffffff',
+                letterSpacing: '-0.015em',
+              }}
+            >
+              {speaker.name}
+            </span>
+            <div
+              style={{
+                width: '10px',
+                height: '10px',
+                borderRadius: '999px',
+                backgroundColor: '#facc15',
+                display: 'flex',
+                flexShrink: 0,
+              }}
+            />
+            <span
+              style={{
+                fontSize: speakerRoleSize,
+                fontWeight: 600,
+                color: '#e2eeff',
+              }}
+            >
+              {speaker.role}
+            </span>
+          </div>
+
+          {/* Horizontal Schedule Strip with Vertical Hairlines */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: scheduleCombinedLen > 54 ? '18px' : '26px',
+              marginTop: '24px',
+              width: '100%',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                <line x1="16" y1="2" x2="16" y2="6" />
+                <line x1="8" y1="2" x2="8" y2="6" />
+                <line x1="3" y1="10" x2="21" y2="10" />
+              </svg>
+              <span style={{ fontSize: scheduleFontSize, fontWeight: 800, color: '#ffffff' }}>
+                {meta.tanggal}
+              </span>
+            </div>
+
+            <div style={{ width: '1.5px', height: '26px', backgroundColor: 'rgba(255,255,255,0.28)', display: 'flex', flexShrink: 0 }} />
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="9" />
+                <polyline points="12 7 12 12 15.5 14" />
+              </svg>
+              <span style={{ fontSize: scheduleFontSize, fontWeight: 800, color: '#ffffff' }}>
+                {meta.jam}
+              </span>
+            </div>
+
+            <div style={{ width: '1.5px', height: '26px', backgroundColor: 'rgba(255,255,255,0.28)', display: 'flex', flexShrink: 0 }} />
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 10c0 7-9 13-9 13S3 17 3 10a9 9 0 0 1 18 0z" />
+                <circle cx="12" cy="10" r="3" />
+              </svg>
+              <span style={{ fontSize: scheduleFontSize, fontWeight: 800, color: '#ffffff' }}>
+                {meta.lokasi}
+              </span>
+            </div>
+          </div>
+
+          {/* Full-Width White Hairline */}
+          <div
+            style={{
+              width: '100%',
+              height: '1.5px',
+              backgroundColor: 'rgba(255, 255, 255, 0.24)',
+              marginTop: '20px',
+              marginBottom: '24px',
+              display: 'flex',
+            }}
+          />
+
+          {/* 2-Column White Details */}
+          <div style={{ display: 'flex', gap: '42px', width: '100%' }}>
+            {/* Left: Benefit Peserta */}
+            <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignSelf: 'flex-start',
+                  backgroundColor: '#fef08a',
+                  color: '#0b2550',
+                  fontSize: '15px',
+                  fontWeight: 800,
+                  letterSpacing: '0.03em',
+                  padding: '6px 16px',
+                  borderRadius: '10px',
                   marginBottom: '12px',
                 }}
               >
@@ -774,15 +1657,16 @@ export async function renderPosterOverlay({
                       display: 'flex',
                       alignItems: 'center',
                       gap: '10px',
-                      fontSize: '16px',
+                      fontSize: listFontSize,
                       fontWeight: 600,
-                      lineHeight: 1.3,
+                      color: '#f8fbff',
+                      lineHeight: 1.28,
                     }}
                   >
                     <div
                       style={{
-                        width: '7px',
-                        height: '7px',
+                        width: '6px',
+                        height: '6px',
                         borderRadius: '999px',
                         backgroundColor: '#fde047',
                         display: 'flex',
@@ -795,18 +1679,13 @@ export async function renderPosterOverlay({
               </div>
             </div>
 
+            {/* Right: Info & Pendaftaran + Gold-Bordered Contact Pill */}
             <div
               style={{
-                flex: 1.28,
+                flex: 1.24,
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
-                background: 'linear-gradient(145deg, #2162c7 0%, #113b7d 100%)',
-                border: '2px solid rgba(255,255,255,0.9)',
-                borderRadius: '18px',
-                padding: '18px 22px',
-                color: '#ffffff',
-                boxShadow: '0 8px 20px rgba(11,41,89,0.2)',
               }}
             >
               <div style={{ display: 'flex', flexDirection: 'column' }}>
@@ -815,18 +1694,18 @@ export async function renderPosterOverlay({
                     display: 'flex',
                     alignSelf: 'flex-start',
                     backgroundColor: '#ffffff',
-                    color: '#0e336e',
-                    fontSize: '13px',
+                    color: '#0b2550',
+                    fontSize: '15px',
                     fontWeight: 800,
-                    letterSpacing: '0.05em',
-                    padding: '5px 12px',
-                    borderRadius: '8px',
+                    letterSpacing: '0.03em',
+                    padding: '6px 16px',
+                    borderRadius: '10px',
                     marginBottom: '12px',
                   }}
                 >
                   INFO &amp; PENDAFTARAN
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   {requirements.map((item, idx) => (
                     <div
                       key={idx}
@@ -834,9 +1713,10 @@ export async function renderPosterOverlay({
                         display: 'flex',
                         alignItems: 'center',
                         gap: '10px',
-                        fontSize: '15px',
+                        fontSize: listFontSize,
                         fontWeight: 600,
-                        lineHeight: 1.3,
+                        color: '#f8fbff',
+                        lineHeight: 1.28,
                       }}
                     >
                       <div
@@ -859,18 +1739,19 @@ export async function renderPosterOverlay({
                 style={{
                   display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'space-between',
+                  justifyContent: 'center',
+                  gap: '6px',
                   marginTop: '14px',
-                  backgroundColor: 'rgba(8, 24, 57, 0.48)',
-                  border: '1.5px solid rgba(254, 240, 138, 0.5)',
-                  borderRadius: '10px',
-                  padding: '9px 14px',
+                  backgroundColor: 'rgba(8, 25, 62, 0.42)',
+                  border: '1.8px solid rgba(253, 224, 71, 0.72)',
+                  borderRadius: '12px',
+                  padding: '9px 16px',
                 }}
               >
-                <span style={{ fontSize: '12px', fontWeight: 800, color: '#fde047', letterSpacing: '0.06em' }}>
-                  NARAHUBUNG
+                <span style={{ fontSize: contactFontSize, fontWeight: 800, color: '#fde047' }}>
+                  Hubungi / Narahubung:
                 </span>
-                <span style={{ fontSize: '16px', fontWeight: 800, color: '#ffffff' }}>
+                <span style={{ fontSize: contactFontSize, fontWeight: 800, color: '#ffffff' }}>
                   {meta.kontak}
                 </span>
               </div>
@@ -878,35 +1759,132 @@ export async function renderPosterOverlay({
           </div>
         </div>
 
-        {/* Footer Bar */}
-        <div
-          style={{
-            position: 'relative',
-            width: '1080px',
-            height: '52px',
-            backgroundColor: '#0b2959',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: '#ffffff',
-            fontSize: '17px',
-            fontWeight: 800,
-            letterSpacing: '0.02em',
-          }}
-        >
-          {meta.penyelenggara}
-        </div>
+        {/* Subtle Organizer Line */}
+        {organizerText && (
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'center',
+              width: '100%',
+              fontSize: '12px',
+              fontWeight: 600,
+              color: 'rgba(219, 234, 254, 0.6)',
+              letterSpacing: '0.02em',
+            }}
+          >
+            {organizerText}
+          </div>
+        )}
       </div>
-    ),
-    {
-      width: 1080,
-      height: 1350,
-      fonts,
-    }
+    </div>
   );
+}
+
+export async function renderPosterOverlay({
+  backgroundBuffer,
+  meta,
+  frameVariant,
+  templateOverride,
+  isPhotoBackdrop = false,
+}: {
+  backgroundBuffer: Buffer;
+  meta: PosterMeta;
+  frameVariant?: FrameVariant;
+  templateOverride?: ConcretePosterTemplate;
+  isPhotoBackdrop?: boolean;
+}): Promise<{
+  buffer: Buffer;
+  mimeType: string;
+  frameVariant: FrameVariant;
+  templateId: ConcretePosterTemplate;
+}> {
+  const activeFrame = frameVariant ?? pickFrameVariant();
+  const activeTemplate =
+    templateOverride ?? resolveTemplateId(meta.template_id, meta.last_template_id);
+  const hideSpeaker = (meta.foto_narasumber || '').trim() === 'none';
+
+  const [speakerRaw, fonts] = await Promise.all([
+    hideSpeaker ? Promise.resolve(null) : loadSpeakerBuffer(meta.foto_narasumber),
+    loadPosterFonts(),
+  ]);
+
+  const overlaySvg = isPhotoBackdrop
+    ? buildPhotoBackdropWashSvg(activeTemplate)
+    : buildStudioBackdropSvg(activeFrame);
+  const studioOverlayPng = await sharp(Buffer.from(overlaySvg)).png().toBuffer();
+
+  let basePipeline = sharp(backgroundBuffer)
+    .rotate()
+    .resize(1080, 1350, { fit: 'cover', position: 'center' });
+
+  if (isPhotoBackdrop) {
+    basePipeline = basePipeline.blur(6.5).modulate({ saturation: 0.98, brightness: 1.02 });
+  }
+
+  const compositeLayers: OverlayOptions[] = [{ input: studioOverlayPng, top: 0, left: 0 }];
+
+  if (speakerRaw) {
+    const fadeBottom = activeTemplate !== 'diagonal';
+    const { speakerPng, shadowPng, width: spkW, height: spkH } =
+      await buildSpeakerAndShadow(speakerRaw, fadeBottom);
+    const speakerBottom = activeTemplate === 'diagonal' ? 980 : 988;
+    const speakerTop = Math.max(230, speakerBottom - spkH);
+    const speakerLeft = Math.round((1080 - spkW) / 2);
+    compositeLayers.push(
+      { input: shadowPng, top: speakerTop - 36 + 14, left: speakerLeft - 36 + 6 },
+      { input: speakerPng, top: speakerTop, left: speakerLeft }
+    );
+  }
+
+  if (activeTemplate === 'diagonal') {
+    const diagonalPanelPng = await sharp(Buffer.from(buildDiagonalPanelSvg())).png().toBuffer();
+    compositeLayers.push({ input: diagonalPanelPng, top: 0, left: 0 });
+  }
+
+  const compositedStage = await basePipeline
+    .composite(compositeLayers)
+    .jpeg({ quality: 94 })
+    .toBuffer();
+
+  const bgDataUrl = `data:image/jpeg;base64,${compositedStage.toString('base64')}`;
+
+  const renderData: PosterRenderData = {
+    bgDataUrl,
+    badgeText: (
+      meta.label_atas !== undefined
+        ? meta.label_atas
+        : DEFAULT_POSTER_META.label_atas || 'PROGRAM PELATIHAN & WORKSHOP'
+    )
+      .trim()
+      .toUpperCase(),
+    titleText: (meta.judul_acara || DEFAULT_POSTER_META.judul_acara).toUpperCase(),
+    subtitleText: meta.subjudul || DEFAULT_POSTER_META.subjudul,
+    speaker: parseSpeaker(meta.narasumber_1),
+    benefits: parseList(meta.benefit, 4),
+    requirements: parseList(meta.syarat, 3),
+    meta,
+  };
+
+  const jsx =
+    activeTemplate === 'minimal'
+      ? renderMinimalTemplate(renderData)
+      : activeTemplate === 'diagonal'
+      ? renderDiagonalTemplate(renderData)
+      : renderClassicTemplate(renderData);
+
+  const response = new ImageResponse(jsx, {
+    width: 1080,
+    height: 1350,
+    fonts,
+  });
 
   const pngBuffer = Buffer.from(await response.arrayBuffer());
   const jpegBuffer = await sharp(pngBuffer).jpeg({ quality: 92, mozjpeg: true }).toBuffer();
 
-  return { buffer: jpegBuffer, mimeType: 'image/jpeg', frameVariant: activeFrame };
+  return {
+    buffer: jpegBuffer,
+    mimeType: 'image/jpeg',
+    frameVariant: activeFrame,
+    templateId: activeTemplate,
+  };
 }

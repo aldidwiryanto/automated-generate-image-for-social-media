@@ -145,9 +145,17 @@ export async function POST(request: Request) {
     });
 
     if (cfg) {
+      const nextMeta =
+        posterMeta.template_id === 'random'
+          ? { ...(cfg.poster_meta || {}), last_template_id: finalPoster.templateId }
+          : undefined;
       await supabase
         .from('user_configs')
-        .update({ city_index: nextIndex, updated_at: new Date().toISOString() })
+        .update({
+          city_index: nextIndex,
+          ...(nextMeta ? { poster_meta: nextMeta } : {}),
+          updated_at: new Date().toISOString(),
+        })
         .eq('user_id', user.id);
     }
 

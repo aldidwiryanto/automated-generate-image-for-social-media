@@ -12,6 +12,7 @@ import {
   POSTER_RANDOM_FIELDS,
   type PosterMeta,
   type PosterRandomField,
+  type PosterTemplateId,
   STYLE_PRESETS,
   TOPIC_PRESETS,
   applyCityHashtag,
@@ -471,6 +472,14 @@ export default function HomePage() {
   function handleSelectBackgroundMode(mode: 'ai' | 'photo') {
     setPosterMeta((prev) => {
       const next = { ...prev, background_mode: mode };
+      posterMetaRef.current = next;
+      return next;
+    });
+  }
+
+  function handleSelectTemplate(templateId: PosterTemplateId) {
+    setPosterMeta((prev) => {
+      const next = { ...prev, template_id: templateId };
       posterMetaRef.current = next;
       return next;
     });
@@ -1447,6 +1456,150 @@ export default function HomePage() {
                         {speakerUploadNote}
                       </p>
                     )}
+                  </div>
+                </div>
+
+                {/* Pilihan Template Poster */}
+                <div className="sm:col-span-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900/80 p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                      Template Poster
+                    </span>
+                    <span className="text-[11px] text-zinc-400 dark:text-zinc-500">
+                      Pilih tata letak hasil generate
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {(
+                      [
+                        {
+                          id: 'classic' as const,
+                          name: 'Kartu Biru',
+                          desc: 'Kartu jadwal & info biru',
+                        },
+                        {
+                          id: 'minimal' as const,
+                          name: 'Minimalis Terang',
+                          desc: 'Bersih tanpa kotak',
+                        },
+                        {
+                          id: 'diagonal' as const,
+                          name: 'Gelombang Biru',
+                          desc: 'Judul kiri & panel miring',
+                        },
+                        {
+                          id: 'random' as const,
+                          name: 'Acak',
+                          desc: 'Ganti otomatis tiap poster',
+                        },
+                      ] as const
+                    ).map((tpl) => {
+                      const active = (posterMeta.template_id || 'classic') === tpl.id;
+                      return (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          onClick={() => handleSelectTemplate(tpl.id)}
+                          aria-pressed={active}
+                          className={`group flex flex-col items-start gap-2 rounded-lg border p-2.5 text-left transition-all active:scale-[0.98] cursor-pointer ${
+                            active
+                              ? 'border-blue-600 dark:border-blue-500 bg-blue-50/70 dark:bg-blue-950/40 ring-1 ring-blue-600/20 dark:ring-blue-500/30'
+                              : 'border-zinc-200 dark:border-zinc-800 bg-zinc-50/60 dark:bg-zinc-950/60 hover:border-zinc-300 dark:hover:border-zinc-700 hover:bg-zinc-50 dark:hover:bg-zinc-900'
+                          }`}
+                        >
+                          <div className="w-full aspect-[4/5] rounded-md border border-zinc-200/80 dark:border-zinc-800 bg-[#edf4ff] dark:bg-zinc-900 overflow-hidden relative flex items-center justify-center">
+                            {tpl.id === 'classic' && (
+                              <svg viewBox="0 0 80 100" className="w-full h-full">
+                                <rect width="80" height="100" fill="#edf4ff" />
+                                <rect x="22" y="6" width="36" height="3.5" rx="1.75" fill="#ffffff" stroke="#1e40af" strokeOpacity="0.25" strokeWidth="0.6" />
+                                <rect x="14" y="12.5" width="52" height="5.5" rx="1.5" fill="#0b2959" />
+                                <rect x="20" y="20.5" width="40" height="3.5" rx="1.75" fill="#ffffff" stroke="#1e40af" strokeOpacity="0.2" strokeWidth="0.6" />
+                                <circle cx="40" cy="37" r="7.5" fill="#94a3b8" />
+                                <path d="M27 60 C27 48 53 48 53 60 Z" fill="#94a3b8" />
+                                <rect x="22" y="56" width="36" height="7" rx="3" fill="#ffffff" stroke="#1d56a8" strokeOpacity="0.35" strokeWidth="0.8" />
+                                <rect x="7" y="65.5" width="66" height="9" rx="3" fill="#174896" />
+                                <rect x="7" y="76.5" width="30" height="15" rx="3" fill="#1c56b2" />
+                                <rect x="39" y="76.5" width="34" height="15" rx="3" fill="#1c56b2" />
+                                <rect x="0" y="94" width="80" height="6" fill="#0b2959" />
+                              </svg>
+                            )}
+                            {tpl.id === 'minimal' && (
+                              <svg viewBox="0 0 80 100" className="w-full h-full">
+                                <rect width="80" height="100" fill="#eff6ff" />
+                                <rect x="22" y="6" width="36" height="3.5" rx="1.75" fill="#ffffff" stroke="#0b2959" strokeOpacity="0.25" strokeWidth="0.6" />
+                                <rect x="14" y="12.5" width="52" height="6" rx="1.5" fill="#0b2550" />
+                                <rect x="18" y="21" width="44" height="4" rx="2" fill="#ffffff" stroke="#0b2959" strokeOpacity="0.25" strokeWidth="0.6" />
+                                <circle cx="40" cy="39" r="8" fill="#94a3b8" />
+                                <path d="M26 64 C26 51 54 51 54 64 Z" fill="#94a3b8" />
+                                <rect x="25" y="60" width="30" height="8" rx="4" fill="#1e53ab" />
+                                <rect x="10" y="72.5" width="60" height="2.4" rx="1.2" fill="#0b2550" fillOpacity="0.7" />
+                                <line x1="8" y1="77.5" x2="72" y2="77.5" stroke="#0b2550" strokeOpacity="0.18" strokeWidth="0.7" />
+                                <rect x="9" y="81" width="18" height="3.5" rx="1.5" fill="#fef08a" />
+                                <rect x="9" y="86.5" width="22" height="2" rx="1" fill="#0b2550" fillOpacity="0.45" />
+                                <rect x="9" y="90" width="18" height="2" rx="1" fill="#0b2550" fillOpacity="0.45" />
+                                <line x1="39" y1="80.5" x2="39" y2="95" stroke="#0b2550" strokeOpacity="0.18" strokeWidth="0.7" />
+                                <rect x="44" y="81" width="20" height="3.5" rx="1.5" fill="#bfdbfe" />
+                                <rect x="44" y="86.5" width="24" height="2" rx="1" fill="#0b2550" fillOpacity="0.45" />
+                                <rect x="44" y="90.5" width="27" height="4.5" rx="2" fill="none" stroke="#0b2550" strokeOpacity="0.45" strokeWidth="0.7" />
+                              </svg>
+                            )}
+                            {tpl.id === 'diagonal' && (
+                              <svg viewBox="0 0 80 100" className="w-full h-full">
+                                <rect width="80" height="100" fill="#edf4ff" />
+                                <rect x="7" y="7" width="32" height="2.8" rx="1" fill="#0b2550" fillOpacity="0.75" />
+                                <rect x="7" y="12" width="54" height="6.5" rx="1.5" fill="#0b2550" />
+                                <rect x="7" y="21" width="46" height="4.2" rx="2.1" fill="#ffffff" stroke="#0b2550" strokeOpacity="0.2" strokeWidth="0.6" />
+                                <circle cx="40" cy="39" r="8" fill="#94a3b8" />
+                                <path d="M26 68 C26 52 54 52 54 68 Z" fill="#94a3b8" />
+                                <path d="M0 72 Q0 67 6 66.5 L74 60.5 Q80 60 80 65 L80 100 L0 100 Z" fill="#1a4fa9" />
+                                <rect x="24" y="70" width="32" height="3.2" rx="1.6" fill="#ffffff" />
+                                <rect x="11" y="76" width="58" height="2" rx="1" fill="#ffffff" fillOpacity="0.75" />
+                                <line x1="8" y1="80.5" x2="72" y2="80.5" stroke="#ffffff" strokeOpacity="0.26" strokeWidth="0.7" />
+                                <rect x="9" y="83" width="18" height="3.2" rx="1.5" fill="#fef08a" />
+                                <rect x="9" y="88" width="22" height="1.8" rx="0.9" fill="#ffffff" fillOpacity="0.7" />
+                                <rect x="9" y="91.5" width="18" height="1.8" rx="0.9" fill="#ffffff" fillOpacity="0.7" />
+                                <rect x="43" y="83" width="20" height="3.2" rx="1.5" fill="#ffffff" />
+                                <rect x="43" y="88" width="24" height="1.8" rx="0.9" fill="#ffffff" fillOpacity="0.7" />
+                                <rect x="43" y="91.5" width="28" height="4.2" rx="1.8" fill="#0b2550" fillOpacity="0.45" stroke="#fde047" strokeOpacity="0.75" strokeWidth="0.7" />
+                              </svg>
+                            )}
+                            {tpl.id === 'random' && (
+                              <div className="flex flex-col items-center justify-center gap-1.5 text-blue-600 dark:text-blue-400">
+                                <svg className="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                                  <path d="M2 18h1.4c1.3 0 2.5-.6 3.3-1.7l6.1-8.6c.7-1.1 2-1.7 3.3-1.7H22" />
+                                  <path d="m18 2 4 4-4 4" />
+                                  <path d="M2 6h1.9c1.5 0 2.9.9 3.6 2.2" />
+                                  <path d="M22 18h-5.9c-1.3 0-2.6-.7-3.3-1.8l-.5-.8" />
+                                  <path d="m18 14 4 4-4 4" />
+                                </svg>
+                                <span className="text-[10px] font-semibold text-zinc-500 dark:text-zinc-400">
+                                  3 Template
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                          <div className="w-full space-y-0.5">
+                            <div className="flex items-center justify-between gap-1">
+                              <span
+                                className={`text-[11px] font-semibold leading-tight ${
+                                  active
+                                    ? 'text-blue-700 dark:text-blue-300'
+                                    : 'text-zinc-800 dark:text-zinc-200'
+                                }`}
+                              >
+                                {tpl.name}
+                              </span>
+                              {active && (
+                                <span className="h-2 w-2 rounded-full bg-blue-600 dark:bg-blue-400 shrink-0" />
+                              )}
+                            </div>
+                            <p className="text-[10px] leading-snug text-zinc-500 dark:text-zinc-400">
+                              {tpl.desc}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 

@@ -206,7 +206,10 @@ export async function GET(request: Request) {
       const nextStyle = pickDifferent(STYLE_PRESETS, style);
 
       const randomFlags = savedMeta.random_fields || {};
-      const nextSavedMeta: Partial<PosterMeta> = { ...savedMeta };
+      const nextSavedMeta: Partial<PosterMeta> = {
+        ...savedMeta,
+        last_template_id: finalPoster.templateId,
+      };
       for (const field of POSTER_RANDOM_FIELDS) {
         if (randomFlags[field]) {
           nextSavedMeta[field] = pickDifferent(

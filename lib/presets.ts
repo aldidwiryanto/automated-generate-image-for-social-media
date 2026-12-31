@@ -1,5 +1,9 @@
 export const DAILY_IMAGE_LIMIT = 10;
 
+export const POSTER_TEMPLATES = ['classic', 'minimal', 'diagonal'] as const;
+export type ConcretePosterTemplate = (typeof POSTER_TEMPLATES)[number];
+export type PosterTemplateId = ConcretePosterTemplate | 'random';
+
 export const POSTER_RANDOM_FIELDS = [
   'label_atas',
   'judul_acara',
@@ -24,6 +28,8 @@ export interface PosterMeta {
   foto_narasumber?: string;
   foto_background_asli?: string;
   background_mode?: 'ai' | 'photo';
+  template_id?: PosterTemplateId;
+  last_template_id?: ConcretePosterTemplate;
   default_caption?: string;
   caption_mode?: 'random' | 'manual';
   random_fields?: Partial<Record<PosterRandomField, boolean>>;
@@ -46,6 +52,7 @@ export const DEFAULT_POSTER_META: PosterMeta = {
   foto_narasumber: '',
   foto_background_asli: '',
   background_mode: 'ai',
+  template_id: 'classic',
   tanggal: '15 Januari 2027',
   jam: '09.00 WIB - Selesai',
   lokasi: 'Auditorium & Live Zoom',
