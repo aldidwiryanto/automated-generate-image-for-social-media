@@ -82,7 +82,7 @@ function parseOptionalSpeaker(raw?: string): { name: string; role: string } | nu
   if (!name) return null;
   return {
     name,
-    role: parts[1] || 'Pemateri Tamu',
+    role: parts[1] || '',
   };
 }
 
