@@ -1597,7 +1597,7 @@ export default function HomePage() {
                       <span className="font-medium text-zinc-700 dark:text-zinc-300">
                         {posterMeta.jumlah_narasumber === 2
                           ? 'Narasumber 1 (Nama | Jabatan)'
-                          : 'Narasumber Tunggal (Nama | Jabatan)'}
+                          : 'Narasumber (Nama | Jabatan)'}
                       </span>
                       <input
                         type="text"
