@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import {
+  AnimatedEyeButton,
   GlideTabs,
   HoldToConfirmButton,
   LiquidHeartButton,
@@ -1193,11 +1194,11 @@ export default function HomePage() {
                 />
               </label>
 
-              <label className="block space-y-1.5 text-sm">
+              <div className="block space-y-1.5 text-sm">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-zinc-800 dark:text-zinc-200">
+                  <label htmlFor="auth-password" className="text-xs font-medium text-zinc-800 dark:text-zinc-200">
                     Kata Sandi
-                  </span>
+                  </label>
                   <span
                     className={`transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                       authMode === 'login'
@@ -1208,7 +1209,7 @@ export default function HomePage() {
                     <button
                       type="button"
                       onClick={handleForgotPassword}
-                      className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+                      className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
                     >
                       Lupa kata sandi?
                     </button>
@@ -1216,6 +1217,7 @@ export default function HomePage() {
                 </div>
                 <div className="relative">
                   <input
+                    id="auth-password"
                     type={showPassword ? 'text' : 'password'}
                     required
                     minLength={6}
@@ -1224,26 +1226,14 @@ export default function HomePage() {
                     placeholder="••••••••••"
                     className="w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 pl-3.5 pr-10 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-colors"
                   />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 p-1"
-                  >
-                    {showPassword ? (
-                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
-                        <line x1="1" y1="1" x2="23" y2="23" />
-                      </svg>
-                    ) : (
-                      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                        <circle cx="12" cy="12" r="3" />
-                      </svg>
-                    )}
-                  </button>
+                  <AnimatedEyeButton
+                    visible={showPassword}
+                    onToggle={() => setShowPassword((prev) => !prev)}
+                    durationMs={700}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1"
+                  />
                 </div>
-              </label>
+              </div>
 
               <div
                 className={`grid transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${

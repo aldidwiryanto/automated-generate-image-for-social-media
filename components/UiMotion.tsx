@@ -1261,3 +1261,225 @@ export function LiquidHeartButton({
     </button>
   );
 }
+
+/* ============================================================================
+ * 11. Animated Eye Toggle (Smooth & Slow Eyelid Open / Close)
+ * Morphs the upper eyelid cubic Bezier curve and live aperture clipPath at
+ * 60/120fps via rAF with zero per-frame React re-renders.
+ * ========================================================================== */
+interface AnimatedEyeButtonProps {
+  visible: boolean;
+  onToggle: () => void;
+  durationMs?: number;
+  className?: string;
+}
+
+function easeInOutVelvet(t: number): number {
+  const sine = 0.5 - 0.5 * Math.cos(Math.PI * t);
+  const cubic = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  return 0.55 * sine + 0.45 * cubic;
+}
+
+function computeEyeGeometry(p: number) {
+  const clamped = Math.max(0, Math.min(1, p));
+  // Lower lid stays at ctrlY = 18.2; upper lid sweeps from 18.2 (closed) to 5.8 (open)
+  const upperCtrlY = 18.2 - 12.4 * clamped;
+  const upperLidD = `M 2.2 12 C 6.2 ${upperCtrlY.toFixed(2)} 17.8 ${upperCtrlY.toFixed(
+    2
+  )} 21.8 12`;
+  const clipD = `${upperLidD} C 17.8 18.2 6.2 18.2 2.2 12 Z`;
+
+  // Upper lid fades seamlessly onto lower lid in the last 12% to avoid double-stroke thickness
+  const upperLidOpacity = clamped < 0.12 ? clamped / 0.12 : 1;
+
+  // Iris subtly settles upward as the lid opens
+  const irisCy = 12 + (1 - clamped) * 1.35;
+  const irisOpacity = clamped < 0.08 ? 0 : Math.min(1, (clamped - 0.08) / 0.32);
+
+  // Delicate downward lashes extend smoothly as eye closes (p from 0.42 down to 0)
+  const rawLash = Math.max(0, Math.min(1, (0.42 - clamped) / 0.42));
+  const lash = rawLash * rawLash * (3 - 2 * rawLash);
+
+  return {
+    upperLidD,
+    clipD,
+    upperLidOpacity,
+    irisCy,
+    irisOpacity,
+    lash,
+  };
+}
+
+export function AnimatedEyeButton({
+  visible,
+  onToggle,
+  durationMs = 700,
+  className = '',
+}: AnimatedEyeButtonProps) {
+  const clipId = useId();
+  const [initialGeom] = useState(() => computeEyeGeometry(visible ? 1 : 0));
+
+  const opennessRef = useRef<number>(visible ? 1 : 0);
+  const rafRef = useRef<number | null>(null);
+  const upperLidRef = useRef<SVGPathElement | null>(null);
+  const clipPathRef = useRef<SVGPathElement | null>(null);
+  const irisRef = useRef<SVGCircleElement | null>(null);
+  const lashLeftRef = useRef<SVGLineElement | null>(null);
+  const lashMidRef = useRef<SVGLineElement | null>(null);
+  const lashRightRef = useRef<SVGLineElement | null>(null);
+
+  const applyFrame = useCallback((p: number) => {
+    const g = computeEyeGeometry(p);
+    if (upperLidRef.current) {
+      upperLidRef.current.setAttribute('d', g.upperLidD);
+      upperLidRef.current.setAttribute('opacity', g.upperLidOpacity.toFixed(3));
+    }
+    if (clipPathRef.current) {
+      clipPathRef.current.setAttribute('d', g.clipD);
+    }
+    if (irisRef.current) {
+      irisRef.current.setAttribute('cy', g.irisCy.toFixed(2));
+      irisRef.current.setAttribute('opacity', g.irisOpacity.toFixed(3));
+    }
+
+    const lashOpacity = g.lash.toFixed(3);
+    if (lashLeftRef.current) {
+      lashLeftRef.current.setAttribute('x2', (7.44 - 1.15 * g.lash).toFixed(2));
+      lashLeftRef.current.setAttribute('y2', (15.91 + 1.95 * g.lash).toFixed(2));
+      lashLeftRef.current.setAttribute('opacity', lashOpacity);
+    }
+    if (lashMidRef.current) {
+      lashMidRef.current.setAttribute('y2', (16.65 + 2.25 * g.lash).toFixed(2));
+      lashMidRef.current.setAttribute('opacity', lashOpacity);
+    }
+    if (lashRightRef.current) {
+      lashRightRef.current.setAttribute('x2', (16.56 + 1.15 * g.lash).toFixed(2));
+      lashRightRef.current.setAttribute('y2', (15.91 + 1.95 * g.lash).toFixed(2));
+      lashRightRef.current.setAttribute('opacity', lashOpacity);
+    }
+  }, []);
+
+  useEffect(() => {
+    const target = visible ? 1 : 0;
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+
+    if (prefersReducedMotionNow()) {
+      opennessRef.current = target;
+      applyFrame(target);
+      return;
+    }
+
+    const from = opennessRef.current;
+    const distance = Math.abs(target - from);
+    if (distance < 0.001) {
+      applyFrame(target);
+      return;
+    }
+
+    const totalDuration = Math.max(200, durationMs * distance);
+    const startTs = performance.now();
+
+    const step = (now: number) => {
+      const elapsed = now - startTs;
+      const t = Math.min(1, elapsed / totalDuration);
+      const eased = easeInOutVelvet(t);
+      const current = from + (target - from) * eased;
+      opennessRef.current = current;
+      applyFrame(current);
+
+      if (t < 1) {
+        rafRef.current = window.requestAnimationFrame(step);
+      } else {
+        opennessRef.current = target;
+        applyFrame(target);
+        rafRef.current = null;
+      }
+    };
+
+    rafRef.current = window.requestAnimationFrame(step);
+
+    return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, [applyFrame, durationMs, visible]);
+
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-pressed={visible}
+      aria-label={visible ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
+      title={visible ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
+      className={`inline-flex items-center justify-center rounded-md text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 transition-colors duration-200 active:scale-95 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/35 ${className}`}
+    >
+      <svg
+        className="h-[18px] w-[18px] overflow-visible"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <defs>
+          <clipPath id={clipId}>
+            <path ref={clipPathRef} d={initialGeom.clipD} />
+          </clipPath>
+        </defs>
+
+        {/* Iris masked cleanly behind live eyelid aperture */}
+        <g clipPath={`url(#${clipId})`}>
+          <circle
+            ref={irisRef}
+            cx="12"
+            cy={initialGeom.irisCy}
+            r="2.95"
+            opacity={initialGeom.irisOpacity}
+          />
+        </g>
+
+        {/* Fixed lower eyelid curve */}
+        <path d="M 2.2 12 C 6.2 18.2 17.8 18.2 21.8 12" />
+
+        {/* Animated upper eyelid curve */}
+        <path
+          ref={upperLidRef}
+          d={initialGeom.upperLidD}
+          opacity={initialGeom.upperLidOpacity}
+        />
+
+        {/* Delicate eyelashes that fan smoothly when eye closes */}
+        <line
+          ref={lashLeftRef}
+          x1="7.44"
+          y1="15.91"
+          x2={7.44 - 1.15 * initialGeom.lash}
+          y2={15.91 + 1.95 * initialGeom.lash}
+          opacity={initialGeom.lash}
+        />
+        <line
+          ref={lashMidRef}
+          x1="12"
+          y1="16.65"
+          x2="12"
+          y2={16.65 + 2.25 * initialGeom.lash}
+          opacity={initialGeom.lash}
+        />
+        <line
+          ref={lashRightRef}
+          x1="16.56"
+          y1="15.91"
+          x2={16.56 + 1.15 * initialGeom.lash}
+          y2={15.91 + 1.95 * initialGeom.lash}
+          opacity={initialGeom.lash}
+        />
+      </svg>
+    </button>
+  );
+}
