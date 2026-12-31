@@ -1282,31 +1282,45 @@ function easeInOutVelvet(t: number): number {
 
 function computeEyeGeometry(p: number) {
   const clamped = Math.max(0, Math.min(1, p));
-  // Lower lid stays at ctrlY = 18.2; upper lid sweeps from 18.2 (closed) to 5.8 (open)
-  const upperCtrlY = 18.2 - 12.4 * clamped;
-  const upperLidD = `M 2.2 12 C 6.2 ${upperCtrlY.toFixed(2)} 17.8 ${upperCtrlY.toFixed(
+  // Both lids meet at ctrlY = 17.6 when closed; when wide open, upper sweeps to 2.2 (apex 4.65)
+  // and lower relaxes down to 21.8 (trough 19.35) for a full 14.7px wide-open eye aperture.
+  const closedCtrlY = 17.6;
+  const upperCtrlY = closedCtrlY + (2.2 - closedCtrlY) * clamped;
+  const lowerCtrlY = closedCtrlY + (21.8 - closedCtrlY) * clamped;
+
+  const upperLidD = `M 1.5 12 C 5.5 ${upperCtrlY.toFixed(2)} 18.5 ${upperCtrlY.toFixed(
     2
-  )} 21.8 12`;
-  const clipD = `${upperLidD} C 17.8 18.2 6.2 18.2 2.2 12 Z`;
+  )} 22.5 12`;
+  const lowerLidD = `M 1.5 12 C 5.5 ${lowerCtrlY.toFixed(2)} 18.5 ${lowerCtrlY.toFixed(
+    2
+  )} 22.5 12`;
+  const clipD = `${upperLidD} C 18.5 ${lowerCtrlY.toFixed(2)} 5.5 ${lowerCtrlY.toFixed(
+    2
+  )} 1.5 12 Z`;
 
   // Upper lid fades seamlessly onto lower lid in the last 12% to avoid double-stroke thickness
   const upperLidOpacity = clamped < 0.12 ? clamped / 0.12 : 1;
 
-  // Iris subtly settles upward as the lid opens
-  const irisCy = 12 + (1 - clamped) * 1.35;
-  const irisOpacity = clamped < 0.08 ? 0 : Math.min(1, (clamped - 0.08) / 0.32);
+  // Iris subtly settles upward into center (12, 12) as the lid opens
+  const irisCy = 12 + (1 - clamped) * 1.6;
+  const irisOpacity = clamped < 0.08 ? 0 : Math.min(1, (clamped - 0.08) / 0.28);
 
-  // Delicate downward lashes extend smoothly as eye closes (p from 0.42 down to 0)
+  // Delicate downward lashes stay anchored to the live lower lid curve and fan smoothly when closing
   const rawLash = Math.max(0, Math.min(1, (0.42 - clamped) / 0.42));
   const lash = rawLash * rawLash * (3 - 2 * rawLash);
+  const sideAnchorY = 12 + 0.63 * (lowerCtrlY - 12);
+  const midAnchorY = 12 + 0.75 * (lowerCtrlY - 12);
 
   return {
     upperLidD,
+    lowerLidD,
     clipD,
     upperLidOpacity,
     irisCy,
     irisOpacity,
     lash,
+    sideAnchorY,
+    midAnchorY,
   };
 }
 
@@ -1322,6 +1336,7 @@ export function AnimatedEyeButton({
   const opennessRef = useRef<number>(visible ? 1 : 0);
   const rafRef = useRef<number | null>(null);
   const upperLidRef = useRef<SVGPathElement | null>(null);
+  const lowerLidRef = useRef<SVGPathElement | null>(null);
   const clipPathRef = useRef<SVGPathElement | null>(null);
   const irisRef = useRef<SVGCircleElement | null>(null);
   const lashLeftRef = useRef<SVGLineElement | null>(null);
@@ -1334,6 +1349,9 @@ export function AnimatedEyeButton({
       upperLidRef.current.setAttribute('d', g.upperLidD);
       upperLidRef.current.setAttribute('opacity', g.upperLidOpacity.toFixed(3));
     }
+    if (lowerLidRef.current) {
+      lowerLidRef.current.setAttribute('d', g.lowerLidD);
+    }
     if (clipPathRef.current) {
       clipPathRef.current.setAttribute('d', g.clipD);
     }
@@ -1344,17 +1362,20 @@ export function AnimatedEyeButton({
 
     const lashOpacity = g.lash.toFixed(3);
     if (lashLeftRef.current) {
-      lashLeftRef.current.setAttribute('x2', (7.44 - 1.15 * g.lash).toFixed(2));
-      lashLeftRef.current.setAttribute('y2', (15.91 + 1.95 * g.lash).toFixed(2));
+      lashLeftRef.current.setAttribute('y1', g.sideAnchorY.toFixed(2));
+      lashLeftRef.current.setAttribute('x2', (7.04 - 1.2 * g.lash).toFixed(2));
+      lashLeftRef.current.setAttribute('y2', (g.sideAnchorY + 2.05 * g.lash).toFixed(2));
       lashLeftRef.current.setAttribute('opacity', lashOpacity);
     }
     if (lashMidRef.current) {
-      lashMidRef.current.setAttribute('y2', (16.65 + 2.25 * g.lash).toFixed(2));
+      lashMidRef.current.setAttribute('y1', g.midAnchorY.toFixed(2));
+      lashMidRef.current.setAttribute('y2', (g.midAnchorY + 2.35 * g.lash).toFixed(2));
       lashMidRef.current.setAttribute('opacity', lashOpacity);
     }
     if (lashRightRef.current) {
-      lashRightRef.current.setAttribute('x2', (16.56 + 1.15 * g.lash).toFixed(2));
-      lashRightRef.current.setAttribute('y2', (15.91 + 1.95 * g.lash).toFixed(2));
+      lashRightRef.current.setAttribute('y1', g.sideAnchorY.toFixed(2));
+      lashRightRef.current.setAttribute('x2', (16.96 + 1.2 * g.lash).toFixed(2));
+      lashRightRef.current.setAttribute('y2', (g.sideAnchorY + 2.05 * g.lash).toFixed(2));
       lashRightRef.current.setAttribute('opacity', lashOpacity);
     }
   }, []);
@@ -1439,13 +1460,13 @@ export function AnimatedEyeButton({
             ref={irisRef}
             cx="12"
             cy={initialGeom.irisCy}
-            r="2.95"
+            r="3.15"
             opacity={initialGeom.irisOpacity}
           />
         </g>
 
-        {/* Fixed lower eyelid curve */}
-        <path d="M 2.2 12 C 6.2 18.2 17.8 18.2 21.8 12" />
+        {/* Animated lower eyelid curve */}
+        <path ref={lowerLidRef} d={initialGeom.lowerLidD} />
 
         {/* Animated upper eyelid curve */}
         <path
@@ -1457,26 +1478,26 @@ export function AnimatedEyeButton({
         {/* Delicate eyelashes that fan smoothly when eye closes */}
         <line
           ref={lashLeftRef}
-          x1="7.44"
-          y1="15.91"
-          x2={7.44 - 1.15 * initialGeom.lash}
-          y2={15.91 + 1.95 * initialGeom.lash}
+          x1="7.04"
+          y1={initialGeom.sideAnchorY}
+          x2={7.04 - 1.2 * initialGeom.lash}
+          y2={initialGeom.sideAnchorY + 2.05 * initialGeom.lash}
           opacity={initialGeom.lash}
         />
         <line
           ref={lashMidRef}
           x1="12"
-          y1="16.65"
+          y1={initialGeom.midAnchorY}
           x2="12"
-          y2={16.65 + 2.25 * initialGeom.lash}
+          y2={initialGeom.midAnchorY + 2.35 * initialGeom.lash}
           opacity={initialGeom.lash}
         />
         <line
           ref={lashRightRef}
-          x1="16.56"
-          y1="15.91"
-          x2={16.56 + 1.15 * initialGeom.lash}
-          y2={15.91 + 1.95 * initialGeom.lash}
+          x1="16.96"
+          y1={initialGeom.sideAnchorY}
+          x2={16.96 + 1.2 * initialGeom.lash}
+          y2={initialGeom.sideAnchorY + 2.05 * initialGeom.lash}
           opacity={initialGeom.lash}
         />
       </svg>
