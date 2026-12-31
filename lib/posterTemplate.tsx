@@ -12,6 +12,8 @@ import {
   type CustomPosterTemplate,
   type PosterMeta,
   type PosterTemplateId,
+  type TemplateBlueprint,
+  type TemplateTextSlot,
 } from './presets';
 
 export {
@@ -2893,6 +2895,266 @@ function renderCustomTemplate(
   );
 }
 
+function fitFontSize(
+  text: string,
+  width: number,
+  height: number,
+  minPx: number,
+  maxPx: number,
+  charFactor = 0.56,
+  maxLines = 1
+): number {
+  const len = Math.max(1, text.length);
+  const byHeight = (height / maxLines) * 0.82;
+  const byWidth = (width * maxLines) / (len * charFactor);
+  return Math.max(minPx, Math.min(maxPx, Math.floor(Math.min(byHeight, byWidth))));
+}
+
+function renderBlueprintSlot(
+  slot: TemplateTextSlot,
+  data: PosterRenderData,
+  brandHex: string
+) {
+  const [ymin, xmin, ymax, xmax] = slot.box;
+  const left = Math.round((xmin / 1000) * 1080);
+  const top = Math.round((ymin / 1000) * 1350);
+  const width = Math.max(40, Math.round(((xmax - xmin) / 1000) * 1080));
+  const height = Math.max(20, Math.round(((ymax - ymin) / 1000) * 1350));
+
+  const justifyContent =
+    slot.align === 'left' ? 'flex-start' : slot.align === 'right' ? 'flex-end' : 'center';
+  const alignItems =
+    slot.align === 'left' ? 'flex-start' : slot.align === 'right' ? 'flex-end' : 'center';
+  const textAlign = slot.align;
+
+  const isLightText = (() => {
+    const c = slot.color.replace('#', '');
+    if (c.length !== 6) return false;
+    const r = parseInt(c.slice(0, 2), 16);
+    const g = parseInt(c.slice(2, 4), 16);
+    const b = parseInt(c.slice(4, 6), 16);
+    return 0.299 * r + 0.587 * g + 0.114 * b > 170;
+  })();
+
+  if (slot.field === 'benefit' || slot.field === 'syarat') {
+    const items = slot.field === 'benefit' ? data.benefits : data.requirements;
+    if (items.length === 0) return null;
+    const longest = Math.max(...items.map((i) => i.length), 12);
+    const byRows = Math.floor((height / items.length) * 0.54);
+    const byWidth = Math.floor((width - 18) / (longest * 0.52));
+    const fontSize = Math.max(12, Math.min(20, Math.min(byRows, byWidth)));
+
+    return (
+      <div
+        key={slot.field}
+        style={{
+          position: 'absolute',
+          left: `${left}px`,
+          top: `${top}px`,
+          width: `${width}px`,
+          height: `${height}px`,
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'center',
+          gap: `${Math.max(4, Math.min(9, Math.floor(fontSize * 0.36)))}px`,
+          overflow: 'hidden',
+        }}
+      >
+        {items.map((item, idx) => (
+          <div
+            key={idx}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              fontSize: `${fontSize}px`,
+              fontWeight: 600,
+              color: slot.color,
+              lineHeight: 1.24,
+            }}
+          >
+            <div
+              style={{
+                width: '5px',
+                height: '5px',
+                borderRadius: '999px',
+                backgroundColor: slot.color,
+                display: 'flex',
+                flexShrink: 0,
+              }}
+            />
+            <span>{item}</span>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  if (slot.field === 'narasumber_1' || slot.field === 'narasumber_2') {
+    const spk = slot.field === 'narasumber_1' ? data.speaker : data.speaker2;
+    if (!spk || !spk.name) return null;
+    const nameSize = fitFontSize(spk.name, width - 16, height * 0.54, 15, 24, 0.66, 1);
+    const roleSize = Math.max(11, Math.min(15, Math.round(nameSize * 0.64)));
+    const badgeColor = slot.pill_bg || brandHex;
+
+    return (
+      <div
+        key={slot.field}
+        style={{
+          position: 'absolute',
+          left: `${left}px`,
+          top: `${top}px`,
+          width: `${width}px`,
+          height: `${height}px`,
+          display: 'flex',
+          flexDirection: 'column',
+          justifyContent: 'center',
+          alignItems,
+          gap: '4px',
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            fontSize: `${nameSize}px`,
+            fontWeight: 800,
+            color: isLightText ? '#ffffff' : slot.color,
+            backgroundColor: isLightText ? 'rgba(13, 38, 84, 0.86)' : 'rgba(255, 255, 255, 0.86)',
+            padding: '3px 12px',
+            borderRadius: '7px',
+            textAlign,
+            lineHeight: 1.15,
+            boxShadow: '0 4px 12px rgba(10, 28, 66, 0.22)',
+          }}
+        >
+          {spk.name}
+        </div>
+        {spk.role && (
+          <div
+            style={{
+              display: 'flex',
+              backgroundColor: badgeColor,
+              color: '#ffffff',
+              fontSize: `${roleSize}px`,
+              fontWeight: 600,
+              padding: '3px 10px',
+              borderRadius: '6px',
+              lineHeight: 1.15,
+            }}
+          >
+            {spk.role}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  let rawText = '';
+  switch (slot.field) {
+    case 'label_atas':
+      rawText = data.badgeText;
+      break;
+    case 'judul_acara':
+      rawText = slot.uppercase !== false ? data.titleText : data.meta.judul_acara || data.titleText;
+      break;
+    case 'subjudul':
+      rawText = data.subtitleText;
+      break;
+    case 'tanggal':
+      rawText = data.meta.tanggal || '';
+      break;
+    case 'jam':
+      rawText = data.meta.jam || '';
+      break;
+    case 'lokasi':
+      rawText = data.meta.lokasi || '';
+      break;
+    case 'kontak':
+      rawText = data.meta.kontak || '';
+      break;
+    case 'penyelenggara':
+      rawText = data.meta.penyelenggara || '';
+      break;
+  }
+
+  const text = rawText.trim();
+  if (!text) return null;
+
+  const isDisplay = slot.style === 'display' || slot.field === 'judul_acara';
+  const isScript = slot.style === 'script' || slot.field === 'subjudul';
+  const isMultiLine =
+    !isDisplay &&
+    (slot.field === 'lokasi' || slot.field === 'tanggal' || slot.field === 'kontak' || text.length > 22);
+
+  const fontSize = isDisplay
+    ? fitFontSize(text, width - 16, height * 0.92, 24, 78, 0.74, 1)
+    : isScript
+    ? fitFontSize(text, width - 12, height * 0.85, 16, 40, 0.62, 1)
+    : fitFontSize(text, width - 8, height * 0.9, 12, 26, 0.62, isMultiLine ? 2 : 1);
+
+  return (
+    <div
+      key={slot.field}
+      style={{
+        position: 'absolute',
+        left: `${left}px`,
+        top: `${top}px`,
+        width: `${width}px`,
+        height: `${height}px`,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent,
+        textAlign,
+        fontSize: `${fontSize}px`,
+        fontWeight: isDisplay || slot.style === 'bold' ? 800 : 600,
+        letterSpacing: isDisplay ? '-0.025em' : '-0.005em',
+        lineHeight: isDisplay ? 1.05 : 1.18,
+        ...(isDisplay ? { whiteSpace: 'nowrap' as const } : {}),
+        color: slot.color,
+        overflow: 'hidden',
+      }}
+    >
+      {text}
+    </div>
+  );
+}
+
+function renderBlueprintTemplate(
+  data: PosterRenderData,
+  blueprint: TemplateBlueprint,
+  brandHex: string
+) {
+  return (
+    <div
+      style={{
+        width: '1080px',
+        height: '1350px',
+        display: 'flex',
+        position: 'relative',
+        backgroundColor: '#eef5ff',
+        fontFamily: '"Plus Jakarta Sans"',
+        overflow: 'hidden',
+      }}
+    >
+      <img
+        src={data.bgDataUrl}
+        alt=""
+        width={1080}
+        height={1350}
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          width: '1080px',
+          height: '1350px',
+          objectFit: 'cover',
+        }}
+      />
+      {blueprint.slots.map((slot) => renderBlueprintSlot(slot, data, brandHex))}
+    </div>
+  );
+}
+
 export async function renderPosterOverlay({
   backgroundBuffer,
   meta,
@@ -2925,6 +3187,11 @@ export async function renderPosterOverlay({
     loadPosterFonts(),
   ]);
 
+  const activeBlueprint =
+    customTemplate?.blueprint && customTemplate.blueprint.slots?.length > 0
+      ? customTemplate.blueprint
+      : null;
+
   let basePipeline = sharp(backgroundBuffer)
     .rotate()
     .resize(1080, 1350, { fit: 'cover', position: 'center' });
@@ -2932,7 +3199,7 @@ export async function renderPosterOverlay({
   const compositeLayers: OverlayOptions[] = [];
   let customZone: CustomZoneStyle | null = null;
 
-  if (customTemplate) {
+  if (customTemplate && !activeBlueprint) {
     if (
       customTemplate.top_bg_hex &&
       customTemplate.bottom_bg_hex &&
@@ -2989,7 +3256,7 @@ export async function renderPosterOverlay({
         .toBuffer();
       compositeLayers.push({ input: topCoverPng, top: 0, left: 0 });
     }
-  } else {
+  } else if (!customTemplate) {
     const builtinTpl = activeTemplate as BuiltinPosterTemplate;
     const overlaySvg = isPhotoBackdrop
       ? buildPhotoBackdropWashSvg(builtinTpl)
@@ -3002,39 +3269,90 @@ export async function renderPosterOverlay({
     compositeLayers.push({ input: studioOverlayPng, top: 0, left: 0 });
   }
 
-  const fadeBottom = activeTemplate !== 'diagonal';
-  const speakerBottom = activeTemplate === 'diagonal' ? 980 : 988;
+  if (activeBlueprint) {
+    // SURGICAL IN-PLACE BLUEPRINT MODE: place speakers inside portrait_box and tuck their
+    // lower hem cleanly BEHIND the original bottom cards of the uploaded template!
+    const [pYmin, pXmin, pYmax, pXmax] = activeBlueprint.portrait_box;
+    const pTop = Math.round((pYmin / 1000) * 1350);
+    const pBot = Math.round((pYmax / 1000) * 1350);
+    const pLeft = Math.round((pXmin / 1000) * 1080);
+    const pRight = Math.round((pXmax / 1000) * 1080);
+    const pW = Math.max(300, pRight - pLeft);
+    const pH = Math.max(300, pBot - pTop);
+    const anchorBot = Math.min(1340, pBot + 18);
 
-  if (speakerRaw && speaker2Raw) {
-    const [spk1, spk2] = await Promise.all([
-      buildSpeakerAndShadow(speakerRaw, fadeBottom, 435, 685),
-      buildSpeakerAndShadow(speaker2Raw, fadeBottom, 435, 685),
-    ]);
-    const top1 = Math.max(245, speakerBottom - spk1.height);
-    const left1 = Math.max(12, Math.round(305 - spk1.width / 2));
-    const top2 = Math.max(245, speakerBottom - spk2.height);
-    const left2 = Math.min(1080 - spk2.width - 12, Math.round(775 - spk2.width / 2));
-    compositeLayers.push(
-      { input: spk1.shadowPng, top: top1 - 36 + 14, left: left1 - 36 + 6 },
-      { input: spk1.speakerPng, top: top1, left: left1 },
-      { input: spk2.shadowPng, top: top2 - 36 + 14, left: left2 - 36 + 6 },
-      { input: spk2.speakerPng, top: top2, left: left2 }
-    );
-  } else if (speakerRaw || speaker2Raw) {
-    const singleRaw = (speakerRaw || speaker2Raw)!;
-    const { speakerPng, shadowPng, width: spkW, height: spkH } =
-      await buildSpeakerAndShadow(singleRaw, fadeBottom);
-    const speakerTop = Math.max(230, speakerBottom - spkH);
-    const speakerLeft = Math.round((1080 - spkW) / 2);
-    compositeLayers.push(
-      { input: shadowPng, top: speakerTop - 36 + 14, left: speakerLeft - 36 + 6 },
-      { input: speakerPng, top: speakerTop, left: speakerLeft }
-    );
-  }
+    if (speakerRaw && speaker2Raw) {
+      const [spk1, spk2] = await Promise.all([
+        buildSpeakerAndShadow(speakerRaw, false, Math.round(pW * 0.56), pH + 20),
+        buildSpeakerAndShadow(speaker2Raw, false, Math.round(pW * 0.56), pH + 20),
+      ]);
+      const top1 = Math.max(pTop - 10, anchorBot - spk1.height);
+      const left1 = Math.max(12, Math.round(pLeft + pW * 0.28 - spk1.width / 2));
+      const top2 = Math.max(pTop - 10, anchorBot - spk2.height);
+      const left2 = Math.min(1080 - spk2.width - 12, Math.round(pLeft + pW * 0.72 - spk2.width / 2));
+      compositeLayers.push(
+        { input: spk1.shadowPng, top: top1 - 36 + 12, left: left1 - 36 + 5 },
+        { input: spk1.speakerPng, top: top1, left: left1 },
+        { input: spk2.shadowPng, top: top2 - 36 + 12, left: left2 - 36 + 5 },
+        { input: spk2.speakerPng, top: top2, left: left2 }
+      );
+    } else if (speakerRaw || speaker2Raw) {
+      const singleRaw = (speakerRaw || speaker2Raw)!;
+      const { speakerPng, shadowPng, width: spkW, height: spkH } =
+        await buildSpeakerAndShadow(singleRaw, false, Math.round(pW * 0.78), pH + 20);
+      const top1 = Math.max(pTop - 10, anchorBot - spkH);
+      const left1 = Math.max(12, Math.min(1080 - spkW - 12, Math.round(pLeft + pW * 0.5 - spkW / 2)));
+      compositeLayers.push(
+        { input: shadowPng, top: top1 - 36 + 12, left: left1 - 36 + 5 },
+        { input: speakerPng, top: top1, left: left1 }
+      );
+    }
 
-  if (activeTemplate === 'diagonal') {
-    const diagonalPanelPng = await sharp(Buffer.from(buildDiagonalPanelSvg())).png().toBuffer();
-    compositeLayers.push({ input: diagonalPanelPng, top: 0, left: 0 });
+    // Re-overlay the pristine bottom card region (y >= pBot) OVER the speakers so speakers tuck cleanly behind the original card border!
+    if (pBot > 200 && pBot < 1330) {
+      const bottomCardStrip = await sharp(backgroundBuffer)
+        .rotate()
+        .resize(1080, 1350, { fit: 'cover', position: 'center' })
+        .extract({ left: 0, top: pBot, width: 1080, height: 1350 - pBot })
+        .png()
+        .toBuffer();
+      compositeLayers.push({ input: bottomCardStrip, top: pBot, left: 0 });
+    }
+  } else {
+    const fadeBottom = activeTemplate !== 'diagonal';
+    const speakerBottom = activeTemplate === 'diagonal' ? 980 : 988;
+
+    if (speakerRaw && speaker2Raw) {
+      const [spk1, spk2] = await Promise.all([
+        buildSpeakerAndShadow(speakerRaw, fadeBottom, 435, 685),
+        buildSpeakerAndShadow(speaker2Raw, fadeBottom, 435, 685),
+      ]);
+      const top1 = Math.max(245, speakerBottom - spk1.height);
+      const left1 = Math.max(12, Math.round(305 - spk1.width / 2));
+      const top2 = Math.max(245, speakerBottom - spk2.height);
+      const left2 = Math.min(1080 - spk2.width - 12, Math.round(775 - spk2.width / 2));
+      compositeLayers.push(
+        { input: spk1.shadowPng, top: top1 - 36 + 14, left: left1 - 36 + 6 },
+        { input: spk1.speakerPng, top: top1, left: left1 },
+        { input: spk2.shadowPng, top: top2 - 36 + 14, left: left2 - 36 + 6 },
+        { input: spk2.speakerPng, top: top2, left: left2 }
+      );
+    } else if (speakerRaw || speaker2Raw) {
+      const singleRaw = (speakerRaw || speaker2Raw)!;
+      const { speakerPng, shadowPng, width: spkW, height: spkH } =
+        await buildSpeakerAndShadow(singleRaw, fadeBottom);
+      const speakerTop = Math.max(230, speakerBottom - spkH);
+      const speakerLeft = Math.round((1080 - spkW) / 2);
+      compositeLayers.push(
+        { input: shadowPng, top: speakerTop - 36 + 14, left: speakerLeft - 36 + 6 },
+        { input: speakerPng, top: speakerTop, left: speakerLeft }
+      );
+    }
+
+    if (activeTemplate === 'diagonal') {
+      const diagonalPanelPng = await sharp(Buffer.from(buildDiagonalPanelSvg())).png().toBuffer();
+      compositeLayers.push({ input: diagonalPanelPng, top: 0, left: 0 });
+    }
   }
 
   const compositedStage = await basePipeline
@@ -3062,7 +3380,9 @@ export async function renderPosterOverlay({
     meta,
   };
 
-  const jsx = customZone
+  const jsx = activeBlueprint
+    ? renderBlueprintTemplate(renderData, activeBlueprint, customTemplate?.brand_hex || '#1d5bbf')
+    : customZone
     ? renderCustomTemplate(renderData, customZone)
     : activeTemplate === 'minimal'
     ? renderMinimalTemplate(renderData)

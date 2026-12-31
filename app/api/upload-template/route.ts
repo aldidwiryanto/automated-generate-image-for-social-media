@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
+import sharp from 'sharp';
 import { processUploadedTemplate } from '@/lib/cutoutRefine';
+import { analyzeTemplateBlueprintWithGemini } from '@/lib/gemini';
 import type { CustomPosterTemplate } from '@/lib/presets';
 import { getSupabaseAdmin, getUserFromRequest } from '@/lib/supabase';
 
@@ -26,6 +28,7 @@ export async function POST(request: Request) {
     const original = formData.get('original');
     const cutout = formData.get('cutout');
     const rawName = String(formData.get('name') || '');
+    const formGeminiKey = String(formData.get('gemini_api_key') || '').trim();
 
     if (!(original instanceof File) || original.size === 0) {
       return NextResponse.json({ error: 'File template poster tidak ditemukan.' }, { status: 400 });
@@ -35,15 +38,72 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Ukuran file template maksimal 14 MB.' }, { status: 400 });
     }
 
-    const origBuf = Buffer.from(await original.arrayBuffer());
-    const cutoutBuf =
-      cutout instanceof File && cutout.size > 0 && cutout.size <= 14 * 1024 * 1024
-        ? Buffer.from(await cutout.arrayBuffer())
-        : null;
-
-    const processed = await processUploadedTemplate(origBuf, cutoutBuf);
-
     const supabase = getSupabaseAdmin();
+
+    const [origBuf, cutoutBuf, cfgRow] = await Promise.all([
+      original.arrayBuffer().then((ab) => Buffer.from(ab)),
+      cutout instanceof File && cutout.size > 0 && cutout.size <= 14 * 1024 * 1024
+        ? cutout.arrayBuffer().then((ab) => Buffer.from(ab))
+        : Promise.resolve(null),
+      formGeminiKey
+        ? Promise.resolve(null)
+        : supabase
+            .from('user_configs')
+            .select('gemini_api_key')
+            .eq('user_id', user.id)
+            .maybeSingle(),
+    ]);
+
+    const geminiKey =
+      formGeminiKey ||
+      String(cfgRow?.data?.gemini_api_key || '').trim() ||
+      String(process.env.GEMINI_API_KEY || '').trim();
+
+    // Prepare 1080x1350 fitted version first so Vision blueprint coordinates match 1:1 with the saved canvas
+    const orientedOrig = await sharp(origBuf).rotate().toBuffer();
+    const origMeta = await sharp(orientedOrig).metadata();
+    const origRatio = (origMeta.width || 1080) / (origMeta.height || 1350);
+    const isExact4x5 = Math.abs(origRatio - 0.8) <= 0.025;
+    let fittedForVision: Buffer;
+    if (isExact4x5) {
+      fittedForVision = await sharp(orientedOrig)
+        .resize(1080, 1350, { fit: 'fill', kernel: 'lanczos3' })
+        .jpeg({ quality: 90 })
+        .toBuffer();
+    } else {
+      const [blurred, inside] = await Promise.all([
+        sharp(orientedOrig)
+          .resize(1080, 1350, { fit: 'cover', position: 'center' })
+          .blur(28)
+          .modulate({ brightness: 0.96, saturation: 0.92 })
+          .png()
+          .toBuffer(),
+        sharp(orientedOrig)
+          .resize(1080, 1350, { fit: 'inside', kernel: 'lanczos3' })
+          .png()
+          .toBuffer({ resolveWithObject: true }),
+      ]);
+      fittedForVision = await sharp(blurred)
+        .composite([
+          {
+            input: inside.data,
+            left: Math.round((1080 - inside.info.width) / 2),
+            top: Math.round((1350 - inside.info.height) / 2),
+          },
+        ])
+        .jpeg({ quality: 90 })
+        .toBuffer();
+    }
+
+    const blueprint = geminiKey
+      ? await analyzeTemplateBlueprintWithGemini({
+          apiKey: geminiKey,
+          templateBuffer: fittedForVision,
+        }).catch(() => null)
+      : null;
+
+    const processed = await processUploadedTemplate(origBuf, cutoutBuf, blueprint);
+
     const stamp = Date.now();
     const id = `tpl-${stamp}`;
     const fullPath = `${user.id}/templates/${id}.jpg`;
@@ -96,6 +156,7 @@ export async function POST(request: Request) {
       brand_dark_hex: processed.brandDarkHex,
       accent_hex: processed.accentHex,
       bottom_style: processed.bottomStyle,
+      ...(blueprint ? { blueprint } : {}),
       created_at: new Date().toISOString(),
     };
 
@@ -104,6 +165,7 @@ export async function POST(request: Request) {
       isExact4x5: processed.isExact4x5,
       originalSize: processed.originalSize,
       personRemoved: processed.personRemoved,
+      blueprintMapped: Boolean(blueprint),
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Gagal memproses template poster.';

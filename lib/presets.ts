@@ -5,6 +5,38 @@ export type BuiltinPosterTemplate = (typeof POSTER_TEMPLATES)[number];
 export type ConcretePosterTemplate = BuiltinPosterTemplate | `custom:${string}`;
 export type PosterTemplateId = ConcretePosterTemplate | 'random';
 
+export type TemplateSlotKind =
+  | 'label_atas'
+  | 'judul_acara'
+  | 'subjudul'
+  | 'narasumber_1'
+  | 'narasumber_2'
+  | 'tanggal'
+  | 'jam'
+  | 'lokasi'
+  | 'benefit'
+  | 'syarat'
+  | 'kontak'
+  | 'penyelenggara';
+
+export interface TemplateTextSlot {
+  field: TemplateSlotKind;
+  /** Normalized [ymin, xmin, ymax, xmax] in 0..1000 space */
+  box: [number, number, number, number];
+  color: string;
+  align: 'left' | 'center' | 'right';
+  style: 'display' | 'script' | 'bold' | 'body' | 'list' | 'badge';
+  uppercase?: boolean;
+  pill_bg?: string;
+}
+
+export interface TemplateBlueprint {
+  /** Normalized [ymin, xmin, ymax, xmax] in 0..1000 space */
+  portrait_box: [number, number, number, number];
+  slots: TemplateTextSlot[];
+  extra_erase_boxes?: Array<[number, number, number, number]>;
+}
+
 export interface CustomPosterTemplate {
   id: string;
   name: string;
@@ -24,6 +56,7 @@ export interface CustomPosterTemplate {
   brand_dark_hex?: string;
   accent_hex?: string;
   bottom_style?: 'cards' | 'clean';
+  blueprint?: TemplateBlueprint;
   created_at: string;
 }
 

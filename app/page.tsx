@@ -613,7 +613,7 @@ export default function HomePage() {
         setTemplateUploadNote(label);
       });
 
-      setTemplateUploadNote('Menyesuaikan ukuran 4:5 & menyimpan template...');
+      setTemplateUploadNote('Memetakan posisi kartu, teks & membersihkan template...');
       const formData = new FormData();
       const origExt = originalBlob.type === 'image/png' ? 'png' : 'jpg';
       const baseName = file.name.replace(/\.[^.]+$/, '');
@@ -622,6 +622,9 @@ export default function HomePage() {
         formData.append('cutout', cutoutBlob, `${baseName}-mask.png`);
       }
       formData.append('name', baseName);
+      if (geminiKey.trim()) {
+        formData.append('gemini_api_key', geminiKey.trim());
+      }
 
       const headers: Record<string, string> = {};
       if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
@@ -675,10 +678,12 @@ export default function HomePage() {
       const ratioMsg = data.isExact4x5
         ? `Rasio ${data.originalSize} pas 4:5.`
         : `Ukuran ${data.originalSize} bukan 4:5, otomatis diatur Muat Utuh tanpa memotong desain.`;
-      const personMsg = data.personRemoved
+      const mapMsg = data.blueprintMapped
+        ? ' Tata letak, kartu, border, dan logo asli template berhasil dipetakan utuh!'
+        : data.personRemoved
         ? ' Foto orang lama di template sudah dibersihkan otomatis.'
         : '';
-      notify(`Template "${newTemplate.name}" tersimpan di daftar Template Poster. ${ratioMsg}${personMsg}`, 'ok');
+      notify(`Template "${newTemplate.name}" tersimpan di daftar Template Poster. ${ratioMsg}${mapMsg}`, 'ok');
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Gagal memproses template poster.';
       notify(`Gagal mengunggah template: ${message}`, 'err');
@@ -840,13 +845,7 @@ export default function HomePage() {
 
   async function handleGenerateImage() {
     setLoading(true);
-    const isCustomTpl = (posterMeta.template_id || '').startsWith('custom:');
-    notify(
-      isCustomTpl && geminiKey.trim()
-        ? 'Sedang mengkloning template kustom dengan AI Gemini (mengganti foto & teks)...'
-        : 'Sedang generate poster baru...',
-      'info'
-    );
+    notify('Sedang generate poster baru...', 'info');
     try {
       const res = await fetch('/api/generate-image', {
         method: 'POST',

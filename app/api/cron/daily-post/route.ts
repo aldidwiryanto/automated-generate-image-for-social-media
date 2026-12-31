@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import {
   buildSmartCaption,
-  editPosterWithGemini,
   generateCaption,
   generateImage,
 } from '@/lib/gemini';
@@ -152,77 +151,31 @@ export async function GET(request: Request) {
       const wantPhotoBg =
         posterMeta.background_mode === 'photo' && Boolean(posterMeta.foto_background_asli);
 
-      let finalPoster: { buffer: Buffer; mimeType: string; templateId: typeof resolvedTemplate.templateId } | null = null;
+      const bgPromise = resolvedTemplate.customTemplate
+        ? loadOriginalPhotoBackdrop(resolvedTemplate.customTemplate.image_url).then(async (buf) => {
+            if (buf) return { buffer: buf, isPhotoBackdrop: false };
+            const aiBg = await generateImage({ topic, style, city });
+            return { buffer: aiBg.buffer, isPhotoBackdrop: false };
+          })
+        : wantPhotoBg
+        ? loadOriginalPhotoBackdrop(posterMeta.foto_background_asli).then(async (buf) => {
+            if (buf) return { buffer: buf, isPhotoBackdrop: true };
+            const aiBg = await generateImage({ topic, style, city });
+            return { buffer: aiBg.buffer, isPhotoBackdrop: false };
+          })
+        : generateImage({ topic, style, city }).then((aiBg) => ({
+            buffer: aiBg.buffer,
+            isPhotoBackdrop: false,
+          }));
 
-      if (resolvedTemplate.customTemplate && geminiKey) {
-        const tplSourceUrl =
-          resolvedTemplate.customTemplate.original_image_url ||
-          resolvedTemplate.customTemplate.image_url;
-        const [tplBuf, spk1Buf, spk2Buf] = await Promise.all([
-          loadOriginalPhotoBackdrop(tplSourceUrl),
-          posterMeta.foto_narasumber && posterMeta.foto_narasumber !== 'none'
-            ? loadOriginalPhotoBackdrop(posterMeta.foto_narasumber)
-            : Promise.resolve(null),
-          posterMeta.jumlah_narasumber === 2 &&
-          posterMeta.foto_narasumber_2 &&
-          posterMeta.foto_narasumber_2 !== 'none'
-            ? loadOriginalPhotoBackdrop(posterMeta.foto_narasumber_2)
-            : Promise.resolve(null),
-        ]);
+      const [bgResolved, caption] = await Promise.all([bgPromise, captionPromise]);
 
-        if (tplBuf) {
-          try {
-            const edited = await editPosterWithGemini({
-              apiKey: geminiKey,
-              templateBuffer: tplBuf,
-              speaker1Buffer: spk1Buf,
-              speaker2Buffer: spk2Buf,
-              meta: posterMeta,
-            });
-            finalPoster = {
-              buffer: edited.buffer,
-              mimeType: edited.mimeType,
-              templateId: resolvedTemplate.templateId,
-            };
-          } catch (editErr) {
-            console.warn(
-              '[daily-post] Gemini template edit fallback:',
-              editErr instanceof Error ? editErr.message : editErr
-            );
-          }
-        }
-      }
-
-      let caption: string;
-      if (finalPoster) {
-        caption = await captionPromise;
-      } else {
-        const bgPromise = resolvedTemplate.customTemplate
-          ? loadOriginalPhotoBackdrop(resolvedTemplate.customTemplate.image_url).then(async (buf) => {
-              if (buf) return { buffer: buf, isPhotoBackdrop: false };
-              const aiBg = await generateImage({ topic, style, city });
-              return { buffer: aiBg.buffer, isPhotoBackdrop: false };
-            })
-          : wantPhotoBg
-          ? loadOriginalPhotoBackdrop(posterMeta.foto_background_asli).then(async (buf) => {
-              if (buf) return { buffer: buf, isPhotoBackdrop: true };
-              const aiBg = await generateImage({ topic, style, city });
-              return { buffer: aiBg.buffer, isPhotoBackdrop: false };
-            })
-          : generateImage({ topic, style, city }).then((aiBg) => ({
-              buffer: aiBg.buffer,
-              isPhotoBackdrop: false,
-            }));
-
-        const [bgResolved, resolvedCaption] = await Promise.all([bgPromise, captionPromise]);
-        caption = resolvedCaption;
-        finalPoster = await renderPosterOverlay({
-          backgroundBuffer: bgResolved.buffer,
-          meta: posterMeta,
-          templateOverride: resolvedTemplate.templateId,
-          isPhotoBackdrop: bgResolved.isPhotoBackdrop,
-        });
-      }
+      const finalPoster = await renderPosterOverlay({
+        backgroundBuffer: bgResolved.buffer,
+        meta: posterMeta,
+        templateOverride: resolvedTemplate.templateId,
+        isPhotoBackdrop: bgResolved.isPhotoBackdrop,
+      });
 
       const filePath = `${config.user_id}/daily-poster-${today}-${Date.now()}.jpg`;
       const { error: uploadError } = await supabase.storage

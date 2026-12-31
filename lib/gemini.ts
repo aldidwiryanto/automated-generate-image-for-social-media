@@ -1,5 +1,10 @@
 import sharp from 'sharp';
-import type { PosterMeta } from './presets';
+import type {
+  PosterMeta,
+  TemplateBlueprint,
+  TemplateSlotKind,
+  TemplateTextSlot,
+} from './presets';
 
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const GEMINI_INTERACTIONS_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
@@ -400,4 +405,210 @@ export async function editPosterWithGemini({
   }
 
   throw new Error(lastError);
+}
+
+const VALID_SLOT_FIELDS = new Set<TemplateSlotKind>([
+  'label_atas',
+  'judul_acara',
+  'subjudul',
+  'narasumber_1',
+  'narasumber_2',
+  'tanggal',
+  'jam',
+  'lokasi',
+  'benefit',
+  'syarat',
+  'kontak',
+  'penyelenggara',
+]);
+
+function clampBox(raw: unknown): [number, number, number, number] | null {
+  if (!Array.isArray(raw) || raw.length !== 4) return null;
+  const nums = raw.map((v) => Number(v));
+  if (nums.some((n) => !Number.isFinite(n))) return null;
+  const ymin = Math.max(0, Math.min(995, Math.round(nums[0])));
+  const xmin = Math.max(0, Math.min(995, Math.round(nums[1])));
+  const ymax = Math.max(ymin + 8, Math.min(1000, Math.round(nums[2])));
+  const xmax = Math.max(xmin + 12, Math.min(1000, Math.round(nums[3])));
+  return [ymin, xmin, ymax, xmax];
+}
+
+function normalizeHex(raw: unknown, fallback: string): string {
+  const s = String(raw || '').trim();
+  return /^#[0-9a-fA-F]{6}$/.test(s) ? s : fallback;
+}
+
+/**
+ * Uses free-tier Gemini Vision (gemini-3.5-flash-lite / gemini-2.5-flash) ONCE at template
+ * upload time to detect exact bounding boxes [ymin, xmin, ymax, xmax] (0..1000) for every
+ * replaceable text field and the portrait stage, while leaving logos, icons, borders, and
+ * decorative cards 100% untouched.
+ */
+export async function analyzeTemplateBlueprintWithGemini({
+  apiKey,
+  templateBuffer,
+}: {
+  apiKey: string;
+  templateBuffer: Buffer;
+}): Promise<TemplateBlueprint | null> {
+  const trimmedKey = apiKey.trim();
+  if (!trimmedKey) return null;
+
+  const imgJpg = await sharp(templateBuffer)
+    .rotate()
+    .resize(1080, 1350, { fit: 'fill' })
+    .jpeg({ quality: 88 })
+    .toBuffer();
+
+  const prompt = [
+    'Analyze this 1080x1350 vertical Indonesian event/training poster template and output STRICT JSON.',
+    'Goal: Map ONLY the replaceable text regions and the speaker portrait zone so we can surgically erase ONLY the old text characters & old person(s) while preserving 100% of the original cards, borders, glossy gradients, icons (calendar/clock/pin), QR codes, logos, and section header badges untouched.',
+    '',
+    'Return JSON with this exact schema:',
+    '{',
+    '  "has_existing_poster_text": boolean,',
+    '  "portrait_box": [ymin, xmin, ymax, xmax],',
+    '  "slots": [',
+    '    {',
+    '      "field": "label_atas" | "judul_acara" | "subjudul" | "narasumber_1" | "narasumber_2" | "tanggal" | "jam" | "lokasi" | "benefit" | "syarat" | "kontak" | "penyelenggara",',
+    '      "box": [ymin, xmin, ymax, xmax],',
+    '      "color": "#RRGGBB",',
+    '      "align": "left" | "center" | "right",',
+    '      "style": "display" | "script" | "bold" | "body" | "list" | "badge",',
+    '      "uppercase": boolean,',
+    '      "pill_bg": "#RRGGBB or empty string"',
+    '    }',
+    '  ],',
+    '  "extra_erase_boxes": [[ymin, xmin, ymax, xmax]]',
+    '}',
+    '',
+    'CRITICAL PRECISION RULES:',
+    '1. All coordinates MUST be integers in 0..1000 normalized to the 1080x1350 image ([ymin, xmin, ymax, xmax]).',
+    '2. If this image is a CLEAN BLANK background/frame with NO existing event text on it, set "has_existing_poster_text": false and "slots": [].',
+    '3. For "portrait_box": cover the open area where speaker photo(s) stand, from just below the title/subtitle (ymin) down to the exact top edge of the bottom info cards (ymax).',
+    '4. For EACH text slot "box": wrap ONLY the actual text characters to be replaced! NEVER include card outer borders, NEVER include calendar/clock/pin icons next to date/time/location, NEVER include QR codes, NEVER include top corner organization logos, and NEVER include small section header labels like "BENEFIT :", "SYARAT PENDAFTARAN :", or "CONTACT PERSON :" — wrap ONLY the bullet list text or contact numbers underneath those headers!',
+    '5. For "tanggal", "jam", "lokasi": set box strictly to the RIGHT of its icon (inside the card), leaving the icon completely outside the box.',
+    '6. For "narasumber_1" and "narasumber_2": locate the speaker name & role text labels on/near the speakers. If the original speaker role has a small colored pill bar behind it, put that hex in "pill_bg" and set "style": "badge".',
+    '7. Include each "field" at most ONCE in "slots". Omit any field not present on this template.',
+    '8. For "color": return the EXACT hex color of the original text letters (e.g. "#ffffff" for white text on dark blue cards, "#154284" for navy text on white background).',
+    '9. For "extra_erase_boxes": include ONLY stray replaceable text not covered by slots (if none, return []). Never include logos or QR codes in extra_erase_boxes.',
+  ].join('\n');
+
+  const models = ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+  for (const model of models) {
+    try {
+      const res = await fetch(
+        `${GEMINI_API_BASE}/${model}:generateContent?key=${encodeURIComponent(trimmedKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  {
+                    inlineData: {
+                      mimeType: 'image/jpeg',
+                      data: imgJpg.toString('base64'),
+                    },
+                  },
+                  { text: prompt },
+                ],
+              },
+            ],
+            generationConfig: {
+              temperature: 0.1,
+              responseMimeType: 'application/json',
+            },
+          }),
+        }
+      );
+
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        console.warn(`[analyzeTemplateBlueprint] ${model} failed (${res.status}):`, errText.slice(0, 200));
+        continue;
+      }
+      const data = await res.json().catch(() => null);
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (typeof rawText !== 'string' || !rawText.trim()) continue;
+
+      const cleanedJson = rawText
+        .trim()
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/\s*```$/i, '');
+      const parsed = JSON.parse(cleanedJson);
+
+      if (!parsed || parsed.has_existing_poster_text === false) {
+        return null;
+      }
+
+      const portraitBox = clampBox(parsed.portrait_box) ?? [240, 120, 645, 880];
+      const seenFields = new Set<TemplateSlotKind>();
+      const slots: TemplateTextSlot[] = [];
+
+      if (Array.isArray(parsed.slots)) {
+        for (const item of parsed.slots) {
+          const field = String(item?.field || '') as TemplateSlotKind;
+          if (!VALID_SLOT_FIELDS.has(field) || seenFields.has(field)) continue;
+          const box = clampBox(item?.box);
+          if (!box) continue;
+          seenFields.add(field);
+
+          const rawAlign = String(item?.align || 'center');
+          const align: 'left' | 'center' | 'right' =
+            rawAlign === 'left' || rawAlign === 'right' ? rawAlign : 'center';
+
+          const rawStyle = String(item?.style || 'body');
+          const style: TemplateTextSlot['style'] =
+            rawStyle === 'display' ||
+            rawStyle === 'script' ||
+            rawStyle === 'bold' ||
+            rawStyle === 'body' ||
+            rawStyle === 'list' ||
+            rawStyle === 'badge'
+              ? rawStyle
+              : 'body';
+
+          const pillBg =
+            typeof item?.pill_bg === 'string' && /^#[0-9a-fA-F]{6}$/.test(item.pill_bg.trim())
+              ? item.pill_bg.trim()
+              : undefined;
+
+          slots.push({
+            field,
+            box,
+            color: normalizeHex(item?.color, '#ffffff'),
+            align,
+            style,
+            uppercase: Boolean(item?.uppercase),
+            ...(pillBg ? { pill_bg: pillBg } : {}),
+          });
+        }
+      }
+
+      if (slots.length < 2) {
+        return null;
+      }
+
+      const extraBoxes: Array<[number, number, number, number]> = [];
+      if (Array.isArray(parsed.extra_erase_boxes)) {
+        for (const rawBox of parsed.extra_erase_boxes) {
+          const b = clampBox(rawBox);
+          if (b) extraBoxes.push(b);
+        }
+      }
+
+      return {
+        portrait_box: portraitBox,
+        slots,
+        ...(extraBoxes.length > 0 ? { extra_erase_boxes: extraBoxes } : {}),
+      };
+    } catch {
+      // Try next vision model
+    }
+  }
+
+  return null;
 }

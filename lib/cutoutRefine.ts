@@ -1,4 +1,5 @@
 import sharp from 'sharp';
+import type { TemplateBlueprint } from './presets';
 
 /**
  * Removes stray disconnected background islands, cleans alpha fringe halos,
@@ -1150,9 +1151,187 @@ async function extractPersonOnlyMask(
  *    centered over a color-matched soft-blur extension so nothing gets cropped.
  * 4. Measures top & bottom luminance for automatic light/dark text contrast.
  */
+/**
+ * Surgically erases ONLY the pixels inside each specified text bounding box ([ymin, xmin, ymax, xmax]
+ * in 0..1000 space) on a 1080x1350 template by reconstructing the exact local card gradient /
+ * background surface from the clean perimeter pixels around each box.
+ * Leaves card borders, icons, QR codes, logos, and background texture 100% untouched.
+ */
+export async function eraseTextSlotsInPlace(
+  templateBuffer: Buffer,
+  boxes: Array<[number, number, number, number]>
+): Promise<Buffer> {
+  if (!boxes.length) return templateBuffer;
+
+  const { data, info } = await sharp(templateBuffer)
+    .resize(1080, 1350, { fit: 'fill' })
+    .removeAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+
+  const W = info.width;
+  const H = info.height;
+  const out = Buffer.from(data);
+
+  const median3 = (a: number, b: number, c: number) =>
+    a + b + c - Math.min(a, b, c) - Math.max(a, b, c);
+
+  const sampleClean = (x: number, y: number): [number, number, number] => {
+    const cx = Math.max(1, Math.min(W - 2, x));
+    const cy = Math.max(1, Math.min(H - 2, y));
+    const i0 = (cy * W + cx - 1) * 3;
+    const i1 = (cy * W + cx) * 3;
+    const i2 = (cy * W + cx + 1) * 3;
+    return [
+      median3(data[i0], data[i1], data[i2]),
+      median3(data[i0 + 1], data[i1 + 1], data[i2 + 1]),
+      median3(data[i0 + 2], data[i1 + 2], data[i2 + 2]),
+    ];
+  };
+
+  for (const [yminN, xminN, ymaxN, xmaxN] of boxes) {
+    // Expand by 3px so anti-aliased letter fringes are cleanly covered without touching card borders
+    const x0 = Math.max(2, Math.floor((xminN / 1000) * W) - 3);
+    const x1 = Math.min(W - 3, Math.ceil((xmaxN / 1000) * W) + 3);
+    const y0 = Math.max(2, Math.floor((yminN / 1000) * H) - 3);
+    const y1 = Math.min(H - 3, Math.ceil((ymaxN / 1000) * H) + 3);
+    const bw = x1 - x0 + 1;
+    const bh = y1 - y0 + 1;
+    if (bw < 6 || bh < 6) continue;
+
+    // Sample clean perimeter ring just outside the text box
+    const topY = Math.max(1, y0 - 2);
+    const botY = Math.min(H - 2, y1 + 2);
+    const leftX = Math.max(1, x0 - 2);
+    const rightX = Math.min(W - 2, x1 + 2);
+
+    // Precompute robust median color of the box perimeter to reject outlier border/icon pixels
+    const perimR: number[] = [];
+    const perimG: number[] = [];
+    const perimB: number[] = [];
+    for (let x = x0; x <= x1; x += 2) {
+      const [tr, tg, tb] = sampleClean(x, topY);
+      const [br, bg, bb] = sampleClean(x, botY);
+      perimR.push(tr, br);
+      perimG.push(tg, bg);
+      perimB.push(tb, bb);
+    }
+    for (let y = y0; y <= y1; y += 2) {
+      const [lr, lg, lb] = sampleClean(leftX, y);
+      const [rr, rg, rb] = sampleClean(rightX, y);
+      perimR.push(lr, rr);
+      perimG.push(lg, rg);
+      perimB.push(lb, rb);
+    }
+    perimR.sort((a, b) => a - b);
+    perimG.sort((a, b) => a - b);
+    perimB.sort((a, b) => a - b);
+    const mIdx = Math.floor(perimR.length / 2);
+    const baseR = perimR[mIdx] ?? 240;
+    const baseG = perimG[mIdx] ?? 245;
+    const baseB = perimB[mIdx] ?? 252;
+
+    const cleanOrBase = (x: number, y: number): [number, number, number] => {
+      const [r, g, b] = sampleClean(x, y);
+      const dist = Math.abs(r - baseR) + Math.abs(g - baseG) + Math.abs(b - baseB);
+      // If a perimeter pixel accidentally hits a white border line or dark icon edge, clamp to box surface color
+      return dist > 85 ? [baseR, baseG, baseB] : [r, g, b];
+    };
+
+    const smooth1D = (arr: Float32Array, len: number, radius: number) => {
+      const copy = new Float32Array(arr);
+      for (let i = 0; i < len; i++) {
+        let sr = 0;
+        let sg = 0;
+        let sb = 0;
+        let cnt = 0;
+        const lo = Math.max(0, i - radius);
+        const hi = Math.min(len - 1, i + radius);
+        for (let k = lo; k <= hi; k++) {
+          sr += copy[k * 3];
+          sg += copy[k * 3 + 1];
+          sb += copy[k * 3 + 2];
+          cnt++;
+        }
+        arr[i * 3] = sr / cnt;
+        arr[i * 3 + 1] = sg / cnt;
+        arr[i * 3 + 2] = sb / cnt;
+      }
+    };
+
+    const topRow = new Float32Array(bw * 3);
+    const botRow = new Float32Array(bw * 3);
+    for (let dx = 0; dx < bw; dx++) {
+      const [tr, tg, tb] = cleanOrBase(x0 + dx, topY);
+      const [br, bg, bb] = cleanOrBase(x0 + dx, botY);
+      topRow[dx * 3] = tr;
+      topRow[dx * 3 + 1] = tg;
+      topRow[dx * 3 + 2] = tb;
+      botRow[dx * 3] = br;
+      botRow[dx * 3 + 1] = bg;
+      botRow[dx * 3 + 2] = bb;
+    }
+    smooth1D(topRow, bw, 16);
+    smooth1D(botRow, bw, 16);
+
+    const leftCol = new Float32Array(bh * 3);
+    const rightCol = new Float32Array(bh * 3);
+    for (let dy = 0; dy < bh; dy++) {
+      const [lr, lg, lb] = cleanOrBase(leftX, y0 + dy);
+      const [rr, rg, rb] = cleanOrBase(rightX, y0 + dy);
+      leftCol[dy * 3] = lr;
+      leftCol[dy * 3 + 1] = lg;
+      leftCol[dy * 3 + 2] = lb;
+      rightCol[dy * 3] = rr;
+      rightCol[dy * 3 + 1] = rg;
+      rightCol[dy * 3 + 2] = rb;
+    }
+    smooth1D(leftCol, bh, 12);
+    smooth1D(rightCol, bh, 12);
+
+    // Distance-weighted transfinite interpolation preserves BOTH horizontal & vertical card gradients seamlessly
+    for (let dy = 0; dy < bh; dy++) {
+      const v = bh > 1 ? dy / (bh - 1) : 0.5;
+      const wV = Math.min(dy, bh - 1 - dy) + 1;
+      for (let dx = 0; dx < bw; dx++) {
+        const u = bw > 1 ? dx / (bw - 1) : 0.5;
+        const wH = Math.min(dx, bw - 1 - dx) + 1;
+
+        // Vertical interpolation between topRow[dx] and botRow[dx] (preserves horizontal card gradients!)
+        const vr = topRow[dx * 3] * (1 - v) + botRow[dx * 3] * v;
+        const vg = topRow[dx * 3 + 1] * (1 - v) + botRow[dx * 3 + 1] * v;
+        const vb = topRow[dx * 3 + 2] * (1 - v) + botRow[dx * 3 + 2] * v;
+
+        // Horizontal interpolation between leftCol[dy] and rightCol[dy] (preserves vertical gradients!)
+        const hr = leftCol[dy * 3] * (1 - u) + rightCol[dy * 3] * u;
+        const hg = leftCol[dy * 3 + 1] * (1 - u) + rightCol[dy * 3 + 1] * u;
+        const hb = leftCol[dy * 3 + 2] * (1 - u) + rightCol[dy * 3 + 2] * u;
+
+        // Closer edge dominates (inverse distance weighting) for completely seamless gradient continuity
+        const invV = 1 / wV;
+        const invH = 1 / wH;
+        const sum = invV + invH;
+        const fR = (vr * invV + hr * invH) / sum;
+        const fG = (vg * invV + hg * invH) / sum;
+        const fB = (vb * invV + hb * invH) / sum;
+
+        const idx = ((y0 + dy) * W + (x0 + dx)) * 3;
+        out[idx] = Math.max(0, Math.min(255, Math.round(fR)));
+        out[idx + 1] = Math.max(0, Math.min(255, Math.round(fG)));
+        out[idx + 2] = Math.max(0, Math.min(255, Math.round(fB)));
+      }
+    }
+  }
+
+  return sharp(out, { raw: { width: W, height: H, channels: 3 } })
+    .jpeg({ quality: 93, mozjpeg: true })
+    .toBuffer();
+}
+
 export async function processUploadedTemplate(
   originalBuffer: Buffer,
-  cutoutBuffer?: Buffer | null
+  cutoutBuffer?: Buffer | null,
+  blueprint?: TemplateBlueprint | null
 ): Promise<ProcessedTemplateResult> {
   const oriented = await sharp(originalBuffer).rotate().toBuffer();
   const meta = await sharp(oriented).metadata();
@@ -1222,8 +1401,29 @@ export async function processUploadedTemplate(
 
   const palette = await extractTemplateBrandPalette(originalFittedBuffer, midZone.bgHex);
 
-  // Scrub old text/logos/cards out of fallback fullBuffer while keeping originalFittedBuffer 100% intact
-  if (topZone.hasContent || bottomZone.hasContent) {
+  if (blueprint && blueprint.slots.length > 0) {
+    // Preserve razor-sharp original card edges below portrait_box[2] so person removal never smears card borders
+    const pBotPx = Math.max(300, Math.min(1300, Math.round((blueprint.portrait_box[2] / 1000) * 1350)));
+    if (personRemoved && pBotPx < 1340) {
+      const intactBottomStrip = await sharp(originalFittedBuffer)
+        .extract({ left: 0, top: pBotPx, width: 1080, height: 1350 - pBotPx })
+        .png()
+        .toBuffer();
+      fullBuffer = await sharp(fullBuffer)
+        .composite([{ input: intactBottomStrip, left: 0, top: pBotPx }])
+        .jpeg({ quality: 93, mozjpeg: true })
+        .toBuffer();
+    }
+
+    // SURGICAL IN-PLACE MODE: preserve 100% of original cards, double borders, glossy gradients,
+    // icons, QR codes, and logos! Erase ONLY the exact mapped text slots on top of the person-cleaned canvas!
+    const allEraseBoxes: Array<[number, number, number, number]> = [
+      ...blueprint.slots.map((s) => s.box),
+      ...(blueprint.extra_erase_boxes || []),
+    ];
+    fullBuffer = await eraseTextSlotsInPlace(fullBuffer, allEraseBoxes);
+  } else if (topZone.hasContent || bottomZone.hasContent) {
+    // Fallback when no Vision blueprint is available: scrub top/bottom zones cleanly
     const scrubSvg = buildTemplateZoneScrubSvg({
       scrubTop: topZone.hasContent,
       scrubBottom: bottomZone.hasContent,
