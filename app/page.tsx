@@ -45,6 +45,21 @@ function getTodayDateWIB(): string {
   }).format(new Date());
 }
 
+function formatTimeWIB(iso?: string): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const hhmm = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+    .format(date)
+    .replace('.', ':');
+  return `${hhmm} WIB`;
+}
+
 export default function HomePage() {
   const [authReady, setAuthReady] = useState(false);
   const [configLoaded, setConfigLoaded] = useState(false);
@@ -2215,6 +2230,7 @@ export default function HomePage() {
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400 tabular-nums">
                         {img.post_date}
+                        {formatTimeWIB(img.created_at) ? ` · ${formatTimeWIB(img.created_at)}` : ''}
                       </p>
                       {img.status === 'published' && (
                         <span className="rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-900/60 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:text-emerald-300">
