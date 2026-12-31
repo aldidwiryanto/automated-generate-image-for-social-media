@@ -63,14 +63,14 @@ function loadPosterFonts() {
 }
 
 function parseSpeaker(raw: string): { name: string; role: string } {
-  const normalized =
-    !raw || raw.trim() === LEGACY_DEFAULT_SPEAKER_1
-      ? DEFAULT_POSTER_META.narasumber_1
-      : raw;
-  const parts = normalized.split('|').map((s) => s.trim());
+  const trimmed = (raw || '').trim();
+  if (!trimmed || trimmed === LEGACY_DEFAULT_SPEAKER_1) {
+    return { name: '', role: '' };
+  }
+  const parts = trimmed.split('|').map((s) => s.trim());
   return {
-    name: parts[0] || 'Nama Narasumber',
-    role: parts[1] || 'Pemateri Pelatihan',
+    name: parts[0] || '',
+    role: parts[1] || '',
   };
 }
 
@@ -654,6 +654,7 @@ function renderClassicTemplate({
       <div style={{ flex: 1, display: 'flex' }} />
 
       {/* Speaker Nameplate(s) */}
+      {(speaker.name || speaker2) && (
       <div
         style={{
           position: 'relative',
@@ -666,7 +667,7 @@ function renderClassicTemplate({
           width: '100%',
         }}
       >
-        {(speaker2 ? [speaker, speaker2] : [speaker]).map((spk, idx) => (
+        {(speaker2 ? (speaker.name ? [speaker, speaker2] : [speaker2]) : [speaker]).map((spk, idx) => (
           <div
             key={idx}
             style={{
@@ -692,37 +693,40 @@ function renderClassicTemplate({
             >
               {spk.name}
             </div>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                marginTop: '3px',
-              }}
-            >
+            {spk.role && (
               <div
                 style={{
-                  width: '7px',
-                  height: '7px',
-                  borderRadius: '999px',
-                  backgroundColor: '#eab308',
                   display: 'flex',
-                }}
-              />
-              <span
-                style={{
-                  fontSize: speaker2 ? '14px' : '15px',
-                  fontWeight: 600,
-                  color: '#1d56a8',
-                  letterSpacing: '0.01em',
+                  alignItems: 'center',
+                  gap: '8px',
+                  marginTop: '3px',
                 }}
               >
-                {spk.role}
-              </span>
-            </div>
+                <div
+                  style={{
+                    width: '7px',
+                    height: '7px',
+                    borderRadius: '999px',
+                    backgroundColor: '#eab308',
+                    display: 'flex',
+                  }}
+                />
+                <span
+                  style={{
+                    fontSize: speaker2 ? '14px' : '15px',
+                    fontWeight: 600,
+                    color: '#1d56a8',
+                    letterSpacing: '0.01em',
+                  }}
+                >
+                  {spk.role}
+                </span>
+              </div>
+            )}
           </div>
         ))}
       </div>
+      )}
 
       {/* Bottom Information Architecture */}
       <div
@@ -1152,6 +1156,7 @@ function renderMinimalTemplate({
       <div style={{ flex: 1, display: 'flex' }} />
 
       {/* Royal-Blue Pill Speaker Nameplate(s) */}
+      {(speaker.name || speaker2) && (
       <div
         style={{
           position: 'relative',
@@ -1164,7 +1169,7 @@ function renderMinimalTemplate({
           marginBottom: '30px',
         }}
       >
-        {(speaker2 ? [speaker, speaker2] : [speaker]).map((spk, idx) => (
+        {(speaker2 ? (speaker.name ? [speaker, speaker2] : [speaker2]) : [speaker]).map((spk, idx) => (
           <div
             key={idx}
             style={{
@@ -1189,36 +1194,39 @@ function renderMinimalTemplate({
             >
               {spk.name}
             </span>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '7px',
-                marginTop: '3px',
-              }}
-            >
+            {spk.role && (
               <div
                 style={{
-                  width: '6px',
-                  height: '6px',
-                  borderRadius: '999px',
-                  backgroundColor: '#dbeafe',
                   display: 'flex',
-                }}
-              />
-              <span
-                style={{
-                  fontSize: speaker2 ? '15px' : '16px',
-                  fontWeight: 600,
-                  color: '#dbeafe',
+                  alignItems: 'center',
+                  gap: '7px',
+                  marginTop: '3px',
                 }}
               >
-                {spk.role}
-              </span>
-            </div>
+                <div
+                  style={{
+                    width: '6px',
+                    height: '6px',
+                    borderRadius: '999px',
+                    backgroundColor: '#dbeafe',
+                    display: 'flex',
+                  }}
+                />
+                <span
+                  style={{
+                    fontSize: speaker2 ? '15px' : '16px',
+                    fontWeight: 600,
+                    color: '#dbeafe',
+                  }}
+                >
+                  {spk.role}
+                </span>
+              </div>
+            )}
           </div>
         ))}
       </div>
+      )}
 
       {/* Boxless Horizontal Schedule Strip */}
       <div
@@ -1617,6 +1625,7 @@ function renderDiagonalTemplate({
       >
         <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
           {/* Speaker Row (1 or 2 speakers) */}
+          {(speaker.name || speaker2) && (
           <div
             style={{
               display: 'flex',
@@ -1626,6 +1635,7 @@ function renderDiagonalTemplate({
               width: '100%',
             }}
           >
+            {speaker.name && (
             <div style={{ display: 'flex', alignItems: 'center', gap: speaker2 ? '9px' : '14px' }}>
               <span
                 style={{
@@ -1637,28 +1647,33 @@ function renderDiagonalTemplate({
               >
                 {speaker.name}
               </span>
-              <div
-                style={{
-                  width: speaker2 ? '8px' : '10px',
-                  height: speaker2 ? '8px' : '10px',
-                  borderRadius: '999px',
-                  backgroundColor: '#facc15',
-                  display: 'flex',
-                  flexShrink: 0,
-                }}
-              />
-              <span
-                style={{
-                  fontSize: speakerRoleSize,
-                  fontWeight: 600,
-                  color: '#e2eeff',
-                }}
-              >
-                {speaker.role}
-              </span>
+              {speaker.role && (
+                <>
+                  <div
+                    style={{
+                      width: speaker2 ? '8px' : '10px',
+                      height: speaker2 ? '8px' : '10px',
+                      borderRadius: '999px',
+                      backgroundColor: '#facc15',
+                      display: 'flex',
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span
+                    style={{
+                      fontSize: speakerRoleSize,
+                      fontWeight: 600,
+                      color: '#e2eeff',
+                    }}
+                  >
+                    {speaker.role}
+                  </span>
+                </>
+              )}
             </div>
+            )}
 
-            {speaker2 && (
+            {speaker.name && speaker2 && (
               <div
                 style={{
                   width: '1.5px',
@@ -1682,28 +1697,33 @@ function renderDiagonalTemplate({
                 >
                   {speaker2.name}
                 </span>
-                <div
-                  style={{
-                    width: '8px',
-                    height: '8px',
-                    borderRadius: '999px',
-                    backgroundColor: '#facc15',
-                    display: 'flex',
-                    flexShrink: 0,
-                  }}
-                />
-                <span
-                  style={{
-                    fontSize: speakerRoleSize,
-                    fontWeight: 600,
-                    color: '#e2eeff',
-                  }}
-                >
-                  {speaker2.role}
-                </span>
+                {speaker2.role && (
+                  <>
+                    <div
+                      style={{
+                        width: '8px',
+                        height: '8px',
+                        borderRadius: '999px',
+                        backgroundColor: '#facc15',
+                        display: 'flex',
+                        flexShrink: 0,
+                      }}
+                    />
+                    <span
+                      style={{
+                        fontSize: speakerRoleSize,
+                        fontWeight: 600,
+                        color: '#e2eeff',
+                      }}
+                    >
+                      {speaker2.role}
+                    </span>
+                  </>
+                )}
               </div>
             )}
           </div>
+          )}
 
           {/* Horizontal Schedule Strip with Vertical Hairlines */}
           <div
@@ -2135,6 +2155,7 @@ function renderCustomTemplate(
       <div style={{ flex: 1, display: 'flex' }} />
 
       {/* Speaker Nameplate(s) */}
+      {(speaker.name || speaker2) && (
       <div
         style={{
           position: 'relative',
@@ -2147,7 +2168,7 @@ function renderCustomTemplate(
           marginBottom: '26px',
         }}
       >
-        {(speaker2 ? [speaker, speaker2] : [speaker]).map((spk, idx) => (
+        {(speaker2 ? (speaker.name ? [speaker, speaker2] : [speaker2]) : [speaker]).map((spk, idx) => (
           <div
             key={idx}
             style={{
@@ -2174,36 +2195,39 @@ function renderCustomTemplate(
             >
               {spk.name}
             </span>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '7px',
-                marginTop: '3px',
-              }}
-            >
+            {spk.role && (
               <div
                 style={{
-                  width: '6px',
-                  height: '6px',
-                  borderRadius: '999px',
-                  backgroundColor: bottomIsDark ? '#eab308' : '#dbeafe',
                   display: 'flex',
-                }}
-              />
-              <span
-                style={{
-                  fontSize: speaker2 ? '14px' : '16px',
-                  fontWeight: 600,
-                  color: bottomIsDark ? '#1d4ed8' : '#dbeafe',
+                  alignItems: 'center',
+                  gap: '7px',
+                  marginTop: '3px',
                 }}
               >
-                {spk.role}
-              </span>
-            </div>
+                <div
+                  style={{
+                    width: '6px',
+                    height: '6px',
+                    borderRadius: '999px',
+                    backgroundColor: bottomIsDark ? '#eab308' : '#dbeafe',
+                    display: 'flex',
+                  }}
+                />
+                <span
+                  style={{
+                    fontSize: speaker2 ? '14px' : '16px',
+                    fontWeight: 600,
+                    color: bottomIsDark ? '#1d4ed8' : '#dbeafe',
+                  }}
+                >
+                  {spk.role}
+                </span>
+              </div>
+            )}
           </div>
         ))}
       </div>
+      )}
 
       {/* Horizontal Schedule Strip */}
       <div

@@ -1603,7 +1603,7 @@ export default function HomePage() {
                         type="text"
                         value={posterMeta.narasumber_1}
                         onChange={(e) => setPosterMeta({ ...posterMeta, narasumber_1: e.target.value })}
-                        placeholder="Nama Narasumber | Jabatan"
+                        placeholder="Nama | Jabatan"
                         className="w-full rounded-md border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3 py-2 text-xs"
                       />
                     </label>

@@ -70,7 +70,7 @@ export const DEFAULT_POSTER_META: PosterMeta = {
   judul_acara: 'CREATIVE COURSE',
   subjudul: 'Pelatihan Digital Marketing & Konten Promosi',
   jumlah_narasumber: 1,
-  narasumber_1: 'Nama Narasumber | Jabatan',
+  narasumber_1: '',
   narasumber_2: '',
   foto_narasumber: 'none',
   foto_narasumber_2: 'none',
